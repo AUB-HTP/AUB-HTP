@@ -15,6 +15,12 @@ MethodLiteral = Literal["ratio-1", "ratio-2", "ratio-3", "log-difference", "shep
 RATIO_EQUATIONS = {"ratio-1": 1, "ratio-2": 2, "ratio-3": 3}
 
 
+def check_method(method: str, name: str) -> None:
+    """Raise ValueError if method is not a shape estimation method. name is the parameter named in the error."""
+    if method not in get_args(MethodLiteral):
+        raise ValueError(f"{name} must be one of {get_args(MethodLiteral)}, got {method!r}.")
+
+
 class AlphaStableShape(BaseEstimator):
     def __init__(self, alpha: float = 1.0, method: MethodLiteral = "ratio-1"):
         self.alpha = alpha
@@ -27,10 +33,7 @@ class AlphaStableShape(BaseEstimator):
         alpha = self.alpha
         if alpha is None or not (0 < alpha <= 2):
             raise ValueError(f"alpha must be in (0, 2], got {alpha!r}.")
-        if self.method not in get_args(MethodLiteral):
-            raise ValueError(
-                f"method must be one of {get_args(MethodLiteral)}, got {self.method!r}."
-            )
+        check_method(self.method, "method")
 
         location, small_sigma = self._fit_marginals(X, alpha)
         X_centered = X - location
