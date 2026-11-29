@@ -3,6 +3,7 @@ import numpy as np
 from sklearn.base import BaseEstimator
 from sklearn.utils.validation import validate_data
 
+from aub_htp.statistics.statistics import _settle_alpha
 from .ratio import estimate_correlation_ratio
 from .log_difference import estimate_correlation_log_difference
 from .sheppard import estimate_correlation_sheppard
@@ -30,9 +31,7 @@ class AlphaStableShape(BaseEstimator):
         X = validate_data(self, X, ensure_min_samples=2)
         X = np.asarray(X, dtype=float)
 
-        alpha = self.alpha
-        if alpha is None or not (0 < alpha <= 2):
-            raise ValueError(f"alpha must be in (0, 2], got {alpha!r}.")
+        alpha = _settle_alpha(self.alpha)
         check_method(self.method, "method")
 
         location, small_sigma = self._fit_marginals(X, alpha)

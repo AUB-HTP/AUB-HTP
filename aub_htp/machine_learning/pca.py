@@ -57,16 +57,13 @@ class AlphaStablePCA(ClassNamePrefixFeaturesOutMixin, TransformerMixin, BaseEsti
 
     Examples
     --------
-    Elliptical alpha-stable data with shape matrix diag(9, 1, 0.25):
+    Elliptical Cauchy data (alpha = 1) with shape matrix diag(9, 1, 0.25):
 
     >>> import numpy as np
-    >>> import aub_htp as ht
-    >>> from aub_htp.random import EllipticSampler
     >>> from aub_htp.machine_learning import AlphaStablePCA
-    >>> sampler = EllipticSampler(number_of_dimensions=3, alpha=1.0, sigma=np.diag([9.0, 1.0, 0.25]))
-    >>> X = ht.multivariate_alpha_stable.rvs(
-    ...     alpha=1.0, spectral_measure_sampler=sampler, size=500, random_state=0
-    ... )
+    >>> rng = np.random.default_rng(0)
+    >>> G = rng.multivariate_normal(np.zeros(3), np.diag([9.0, 1.0, 0.25]), size=500)
+    >>> X = G / (np.sqrt(2.0) * np.abs(rng.standard_normal((500, 1))))
     >>> pca = AlphaStablePCA(n_components=2, alpha=1.0).fit(X)
     >>> pca.transform(X).shape
     (500, 2)
