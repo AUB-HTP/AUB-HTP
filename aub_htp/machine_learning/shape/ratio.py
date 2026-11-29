@@ -14,7 +14,7 @@ def estimate_correlation_ratio(
     """
     Estimate correlation matrix R using the ratio trick:
 
-        z_ij = X_i / X_j  (assuming centered data; rows with X_i = 0 or X_j = 0 are left out)
+        z_ij = X_i / X_j  (assuming centered data; rows with X_i = 0, X_j = 0 or an infinite ratio are left out)
         Fit Cauchy(z_ij) → (μ_ij, γ_ij)
         Convert to ρ_ij with the selected equation (see compute_correlation_element).
 
@@ -37,11 +37,14 @@ def estimate_correlation_ratio(
         for j in range(i + 1, d):
             den_j = data[:, j]
             mask = (num_i != 0) & (den_j != 0)
+            with np.errstate(over="ignore"):
+                z = num_i[mask] / den_j[mask]
+            # A ratio that overflows to inf would make the Cauchy fit nan.
+            z = z[np.isfinite(z)]
             # rho_ij stays 0 if there are too few ratios to fit.
-            if mask.sum() < 2:
+            if z.size < 2:
                 has_pair_without_samples = True
                 continue
-            z = num_i[mask] / den_j[mask]
             mu_ij, gam_ij = fit_cauchy_1d(z)
             rho = compute_correlation_element(mu_ij, gam_ij, small_sigma[i], small_sigma[j], equation)
             correlation_matrix[i, j] = correlation_matrix[j, i] = float(np.clip(rho, -1.0, 1.0))

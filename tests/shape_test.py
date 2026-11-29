@@ -147,6 +147,27 @@ class TestRatioZeroHandling:
 
         assert np.allclose(correlation_matrix_of_tiny, correlation_matrix, rtol=0.0, atol=1e-2)
 
+    @pytest.mark.parametrize("equation", [1, 2, 3])
+    def test_rows_with_infinite_ratio_are_left_out(self, equation):
+        """x_i / x_j can overflow to inf: the result is the same as without those rows."""
+        shape_matrix = make_shape_matrix(SIGMA, [[1.0, 0.5], [0.5, 1.0]])
+        X = sample_sub_gaussian(N_SAMPLES, 1.0, shape_matrix, np.zeros(2), seed=10)
+        X_with_overflow = X.copy()
+        X_with_overflow[::2] = [1e200, 1e-200]
+
+        correlation_matrix = estimate_correlation_ratio(X[1::2], SIGMA, equation=equation)
+        correlation_matrix_with_overflow = estimate_correlation_ratio(X_with_overflow, SIGMA, equation=equation)
+
+        assert np.array_equal(correlation_matrix_with_overflow, correlation_matrix)
+
+    def test_pair_with_only_infinite_ratios_gets_zero_with_a_warning(self):
+        X = np.tile([1e200, 1e-200], (10, 1))
+
+        with pytest.warns(UserWarning, match="fewer than 2 samples"):
+            correlation_matrix = estimate_correlation_ratio(X, SIGMA)
+
+        assert np.array_equal(correlation_matrix, np.eye(2))
+
 
 class TestFitCauchy1d:
 
