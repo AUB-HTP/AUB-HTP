@@ -1,6 +1,6 @@
 from typing import Literal
 import numpy as np
-from .utils import fit_location_and_power, warn_pairs_without_samples
+from .utils import warn_pairs_without_samples
 
 RatioEquationLiteral = Literal[1, 2, 3]
 
@@ -57,12 +57,33 @@ def estimate_correlation_ratio(
 
 def fit_cauchy_1d(data: np.ndarray) -> tuple[float, float]:
     """
-    Fit a Cauchy(μ, γ) to 1-D data using our α=1 location/power solver.
+    Fit a Cauchy(μ, γ) to 1-D data in O(n), with no optimizer.
+
+    Start from μ = median and γ = half the interquartile range, then take one
+    Fisher scoring step on the Cauchy log-likelihood. With r_k = z_k − μ and
+    w_k = 1 / (γ² + r_k²), using the old μ and γ on both right sides:
+
+        μ ← μ + (4γ² / n) Σ r_k w_k
+        γ ← 3γ − (4γ³ / n) Σ w_k
+
+    The step is skipped if γ = 0, since w_k is then infinite where z_k = μ.
+    The old γ is kept if the new one is ≤ 0. The new μ is kept in that case.
 
     Returns (μ̂, γ̂).
     """
-    # For α=1, the α-power of the data centered at μ̂ equals the Cauchy scale γ.
-    return fit_location_and_power(data, alpha=1.0)
+    data = np.asarray(data, dtype=float)
+    lower_quartile, mu, upper_quartile = np.percentile(data, [25.0, 50.0, 75.0])
+    gamma = 0.5 * (upper_quartile - lower_quartile)
+    if gamma == 0:
+        return float(mu), float(gamma)
+
+    residuals = data - mu
+    weights = 1.0 / (gamma ** 2 + residuals ** 2)
+    new_mu = mu + 4.0 * gamma ** 2 * np.mean(residuals * weights)
+    new_gamma = 3.0 * gamma - 4.0 * gamma ** 3 * np.mean(weights)
+    if new_gamma <= 0:
+        new_gamma = gamma
+    return float(new_mu), float(new_gamma)
 
 
 def compute_correlation_element(

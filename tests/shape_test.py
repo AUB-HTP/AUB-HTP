@@ -7,7 +7,7 @@ from sklearn.exceptions import ConvergenceWarning
 from aub_htp.machine_learning import AlphaStableShape
 from aub_htp.machine_learning.shape import shape as shape_module
 from aub_htp.machine_learning.shape.log_difference import estimate_correlation_log_difference
-from aub_htp.machine_learning.shape.ratio import compute_correlation_element, estimate_correlation_ratio
+from aub_htp.machine_learning.shape.ratio import compute_correlation_element, estimate_correlation_ratio, fit_cauchy_1d
 from aub_htp.machine_learning.shape.sheppard import estimate_correlation_sheppard
 from aub_htp.machine_learning.shape.tyler import estimate_correlation_tyler
 from aub_htp.machine_learning.shape.utils import repair_correlation_matrix
@@ -169,6 +169,34 @@ class TestRatioZeroHandling:
         correlation_matrix_of_tiny = estimate_correlation_ratio(1e-20 * X, 1e-20 * SIGMA, equation=equation)
 
         assert np.allclose(correlation_matrix_of_tiny, correlation_matrix, rtol=0.0, atol=1e-2)
+
+
+class TestFitCauchy1d:
+
+    @pytest.mark.parametrize("mu, gamma", [(0.0, 1.0), (3.0, 0.5), (-2.0, 4.0)])
+    def test_recovers_mu_and_gamma(self, mu, gamma):
+        rng = np.random.default_rng(25)
+        data = mu + gamma * rng.standard_cauchy(N_SAMPLES)
+
+        mu_estimate, gamma_estimate = fit_cauchy_1d(data)
+
+        assert abs(mu_estimate - mu) < 0.1 * gamma
+        assert abs(gamma_estimate / gamma - 1.0) < 0.1
+
+    def test_zero_interquartile_range_gives_zero_gamma_and_no_step(self):
+        """The quartiles and the median are all 0, so gamma = 0 and mu stays at the median."""
+        data = np.repeat([-1.0, 0.0, 1.0], [20, 60, 20])
+        assert fit_cauchy_1d(data) == (0.0, 0.0)
+
+    def test_keeps_old_gamma_when_new_one_is_not_positive(self):
+        """The start is mu = 0, gamma = 1. The step gives gamma = -0.04, which is dropped,
+        and mu = -0.48, which is kept."""
+        data = np.repeat([-2.0, 0.0], [30, 70])
+
+        mu, gamma = fit_cauchy_1d(data)
+
+        assert np.isclose(mu, -0.48, rtol=1e-12, atol=0.0)
+        assert gamma == 1.0
 
 
 class TestRatioEquations:
