@@ -326,7 +326,7 @@ class TestAlphaCloseToOneOrTwo:
 
 class TestInvalidInput:
 
-    @pytest.mark.parametrize("alpha", [0.0, -1.0, 3.0, 2.5, np.nan])
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 3.0, 2.5, np.nan, None, "abc"])
     def test_invalid_alpha_raises_value_error(self, alpha):
         data = np.array([1.0, 2.0, 3.0])
         with pytest.raises(ValueError, match="alpha"):

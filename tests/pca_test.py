@@ -178,8 +178,8 @@ class TestAlphaStablePCAValidation:
         with pytest.raises(ValueError, match="shape_estimation_method must be one of"):
             AlphaStablePCA(shape_estimation_method="unknown").fit(sample(1.0))
 
-    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5])
-    def test_rejects_alpha_outside_range(self, alpha):
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, None, "abc"])
+    def test_rejects_bad_alpha(self, alpha):
         with pytest.raises(ValueError, match="alpha must be in"):
             AlphaStablePCA(alpha=alpha).fit(sample(1.0))
 
@@ -297,7 +297,7 @@ class TestAlphaStablePCAExplainedVariance:
             return eigenvalues, eigenvectors
 
         X = sample(1.0)
-        # Patched after the shape is estimated, so only the eigh of fit sees it.
+        # The tyler shape fit never calls eigh, so only the eigh in AlphaStablePCA.fit sees the patch.
         monkeypatch.setattr(pca_module.np.linalg, "eigh", eigh_with_a_negative_eigenvalue)
         pca = AlphaStablePCA(shape_estimation_method="tyler").fit(X)
 

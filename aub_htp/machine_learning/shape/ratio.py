@@ -60,13 +60,13 @@ def fit_cauchy_1d(data: np.ndarray) -> tuple[float, float]:
     Fit a Cauchy(μ, γ) to 1-D data in O(n), with no optimizer.
 
     Start from μ = median and γ = half the interquartile range, then take one
-    Fisher scoring step on the Cauchy log-likelihood. With r_k = z_k − μ and
-    w_k = 1 / (γ² + r_k²), using the old μ and γ on both right sides:
+    Fisher scoring step on the Cauchy log-likelihood. With u_k = (z_k − μ) / γ
+    and w_k = 1 / (1 + u_k²), using the old μ and γ on both right sides:
 
-        μ ← μ + (4γ² / n) Σ r_k w_k
-        γ ← 3γ − (4γ³ / n) Σ w_k
+        μ ← μ + (4γ / n) Σ u_k w_k
+        γ ← γ (3 − (4 / n) Σ w_k)
 
-    The step is skipped if γ = 0, since w_k is then infinite where z_k = μ.
+    The step is skipped if γ = 0, since u_k is then undefined.
     The old γ is kept if the new one is ≤ 0. The new μ is kept in that case.
 
     Returns (μ̂, γ̂).
@@ -77,10 +77,10 @@ def fit_cauchy_1d(data: np.ndarray) -> tuple[float, float]:
     if gamma == 0:
         return float(mu), float(gamma)
 
-    residuals = data - mu
-    weights = 1.0 / (gamma ** 2 + residuals ** 2)
-    new_mu = mu + 4.0 * gamma ** 2 * np.mean(residuals * weights)
-    new_gamma = 3.0 * gamma - 4.0 * gamma ** 3 * np.mean(weights)
+    scaled_residuals = (data - mu) / gamma
+    weights = 1.0 / (1.0 + scaled_residuals ** 2)
+    new_mu = mu + 4.0 * gamma * np.mean(scaled_residuals * weights)
+    new_gamma = gamma * (3.0 - 4.0 * np.mean(weights))
     if new_gamma <= 0:
         new_gamma = gamma
     return float(new_mu), float(new_gamma)

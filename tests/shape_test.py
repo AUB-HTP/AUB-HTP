@@ -175,6 +175,17 @@ class TestFitCauchy1d:
         assert np.isclose(mu, -0.48, rtol=1e-12, atol=0.0)
         assert gamma == 1.0
 
+    @pytest.mark.parametrize("scale", [1e-150, 1e150])
+    def test_scales_with_the_data(self, scale):
+        """mu and gamma scale with z, even where gamma^3 would underflow or overflow."""
+        data = 0.3 + 0.5 * np.random.default_rng(25).standard_cauchy(N_SAMPLES)
+
+        mu, gamma = fit_cauchy_1d(data)
+        mu_scaled, gamma_scaled = fit_cauchy_1d(scale * data)
+
+        assert np.isclose(mu_scaled, scale * mu, rtol=1e-12, atol=0.0)
+        assert np.isclose(gamma_scaled, scale * gamma, rtol=1e-12, atol=0.0)
+
 
 class TestRatioEquations:
 
