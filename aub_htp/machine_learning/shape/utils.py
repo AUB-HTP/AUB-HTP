@@ -13,17 +13,6 @@ def fit_location_and_power(data: np.ndarray, alpha: float) -> tuple[float, float
     return location, power
 
 
-def compute_feature_wise_power(data: np.ndarray, alpha: float) -> np.ndarray:
-    if data.ndim != 2:
-        raise ValueError(f"data must be a 2D array, got {data.ndim}D")
-    _, n_features = data.shape
-    power = np.empty(n_features, dtype=float)
-    for feature in range(n_features):
-        data_feature = data[:, feature]
-        power[feature] = alpha_power(data_feature, alpha)
-    return power
-
-
 def divide_by_sigma(data: np.ndarray, small_sigma: np.ndarray) -> np.ndarray:
     """Divide each feature by its sigma_i. A feature with sigma_i = 0 is all zeros, so it is left as it is."""
     small_sigma = np.asarray(small_sigma, dtype=float).reshape(-1)
