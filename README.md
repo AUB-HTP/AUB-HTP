@@ -15,6 +15,7 @@ AUB-HTP includes:
     - [`aub_htp.multivariate_alpha_stable.rvs`: Multivariate Alpha Stable Random Variable Sampling](#Multivariate-Random-Variable-Sampling-RVS)
 - **Scikit-learn compatible** [`AlphaStableLinearRegressor` Linear regressor for Alpha Stable distributed data](#Linear-Regressor-For-Alpha-Stable-Distributed-Data)
 - **Scikit-learn compatible** [`AlphaStableKMeans` Kmeans clustering for Alpha Stable distributed data](#Kmeans-Clustering-For-Alpha-Stable-Distributed-Data)
+- **Scikit-learn compatible** [`AlphaStablePCA` Principal component analysis for Alpha Stable distributed data](#Principal-Component-Analysis-For-Alpha-Stable-Distributed-Data)
 - Robust Alpha Stable statistics:[^1]
     - `alpha_power`
     - `alpha_location`

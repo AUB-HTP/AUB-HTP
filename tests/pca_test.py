@@ -1,9 +1,12 @@
+import warnings
+
 import numpy as np
 import pytest
 from sklearn.exceptions import NotFittedError
 from sklearn.utils.estimator_checks import parametrize_with_checks
 
 from aub_htp.machine_learning import AlphaStablePCA
+from aub_htp.machine_learning import pca as pca_module
 from helpers import sample_sub_gaussian
 
 METHODS = ["ratio-1", "ratio-2", "ratio-3", "log-difference", "sheppard", "tyler"]
@@ -179,6 +182,136 @@ class TestAlphaStablePCAValidation:
     def test_rejects_alpha_outside_range(self, alpha):
         with pytest.raises(ValueError, match="alpha must be in"):
             AlphaStablePCA(alpha=alpha).fit(sample(1.0))
+
+
+class TestAlphaStablePCAInverseTransform:
+
+    def test_inverse_transform_recovers_the_data_with_all_components(self):
+        X = sample(1.0)
+        pca = AlphaStablePCA().fit(X)
+
+        assert np.allclose(pca.inverse_transform(pca.transform(X)), X, rtol=1e-9, atol=1e-9)
+
+    def test_inverse_transform_is_z_times_components_plus_location(self):
+        pca = AlphaStablePCA(n_components=2).fit(sample(1.0))
+        Z = np.array([[1.0, 0.0], [0.0, 2.0], [0.0, 0.0]])
+
+        expected = Z @ pca.components_ + pca.location_
+        assert np.allclose(pca.inverse_transform(Z), expected, rtol=1e-12, atol=1e-12)
+
+    def test_transform_of_inverse_transform_is_the_identity(self):
+        """Holds with fewer components too, since they are orthonormal."""
+        pca = AlphaStablePCA(n_components=2).fit(sample(1.0))
+        Z = np.array([[1.0, -3.0], [0.5, 2.0]])
+
+        assert np.allclose(pca.transform(pca.inverse_transform(Z)), Z, rtol=1e-9, atol=1e-9)
+
+    def test_inverse_transform_before_fit_raises_not_fitted_error(self):
+        with pytest.raises(NotFittedError):
+            AlphaStablePCA().inverse_transform(np.zeros((2, 3)))
+
+    def test_inverse_transform_rejects_one_dimensional_input(self):
+        pca = AlphaStablePCA().fit(sample(1.0))
+        with pytest.raises(ValueError):
+            pca.inverse_transform(np.zeros(N_FEATURES))
+
+    def test_inverse_transform_rejects_a_wrong_number_of_columns(self):
+        pca = AlphaStablePCA(n_components=2).fit(sample(1.0))
+        with pytest.raises(ValueError, match="2 components"):
+            pca.inverse_transform(np.zeros((4, 3)))
+
+
+class TestAlphaStablePCAFeatureNames:
+
+    def test_get_feature_names_out(self):
+        pca = AlphaStablePCA(n_components=2).fit(sample(1.0))
+        assert list(pca.get_feature_names_out()) == ["alphastablepca0", "alphastablepca1"]
+
+    def test_pandas_output(self):
+        pandas = pytest.importorskip("pandas")
+        X = sample(1.0)
+        pca = AlphaStablePCA(n_components=2).set_output(transform="pandas").fit(X)
+
+        Z = pca.transform(X)
+
+        assert isinstance(Z, pandas.DataFrame)
+        assert list(Z.columns) == ["alphastablepca0", "alphastablepca1"]
+        assert Z.shape == (N_SAMPLES, 2)
+
+
+class TestAlphaStablePCAExplainedVariance:
+
+    @pytest.mark.parametrize("n_components", [None, 1, 2, 3])
+    def test_n_components_is_the_number_kept(self, n_components):
+        pca = AlphaStablePCA(n_components=n_components).fit(sample(1.0))
+
+        expected = N_FEATURES if n_components is None else n_components
+        assert pca.n_components_ == expected
+        assert pca.explained_variance_.shape == (expected,)
+        assert pca.explained_variance_ratio_.shape == (expected,)
+
+    @pytest.mark.parametrize("method", METHODS)
+    def test_explained_variance_is_the_eigenvalues_of_shape_largest_first(self, method):
+        pca = AlphaStablePCA(shape_estimation_method=method).fit(sample(1.0))
+
+        eigenvalues = np.linalg.eigvalsh(pca.shape_)[::-1]
+        assert np.allclose(pca.explained_variance_, eigenvalues, rtol=1e-12, atol=0.0)
+        assert np.all(np.diff(pca.explained_variance_) <= 0)
+
+    @pytest.mark.parametrize("method", METHODS)
+    @pytest.mark.parametrize("alpha", ALPHAS)
+    def test_explained_variance_recovers_the_known_eigenvalues(self, method, alpha):
+        pca = AlphaStablePCA(alpha=alpha, shape_estimation_method=method).fit(sample(alpha))
+        assert np.allclose(pca.explained_variance_[:2], EIGENVALUES[:2], rtol=0.25, atol=0.0)
+        # The smallest eigenvalue is 36 times smaller than the largest, so its relative
+        # error is large: log-difference and ratio-2 are off by up to 0.1 here.
+        assert abs(pca.explained_variance_[2] - EIGENVALUES[2]) < 0.15
+
+    def test_explained_variance_ratio_sums_to_one_with_all_components(self):
+        pca = AlphaStablePCA().fit(sample(1.0))
+        assert np.isclose(pca.explained_variance_ratio_.sum(), 1.0, rtol=1e-12, atol=0.0)
+
+    def test_explained_variance_ratio_divides_by_all_eigenvalues(self):
+        """With fewer components, the ratio is still out of all d eigenvalues."""
+        X = sample(1.0)
+        all_ratios = AlphaStablePCA().fit(X).explained_variance_ratio_
+        two_ratios = AlphaStablePCA(n_components=2).fit(X).explained_variance_ratio_
+
+        assert np.array_equal(two_ratios, all_ratios[:2])
+
+    def test_explained_variance_is_two_gamma_squared_of_the_projected_data(self):
+        """For Cauchy data, gamma of each score is half its interquartile range."""
+        X = sample(1.0)
+        pca = AlphaStablePCA().fit(X)
+
+        lower_quartile, upper_quartile = np.percentile(pca.transform(X), [25.0, 75.0], axis=0)
+        gamma = 0.5 * (upper_quartile - lower_quartile)
+        assert np.allclose(pca.explained_variance_, 2.0 * gamma ** 2, rtol=0.25, atol=0.0)
+
+    def test_negative_eigenvalues_are_clipped_at_zero(self, monkeypatch):
+        eigh = np.linalg.eigh
+
+        def eigh_with_a_negative_eigenvalue(matrix):
+            eigenvalues, eigenvectors = eigh(matrix)
+            eigenvalues[0] = -1e-15
+            return eigenvalues, eigenvectors
+
+        X = sample(1.0)
+        # Patched after the shape is estimated, so only the eigh of fit sees it.
+        monkeypatch.setattr(pca_module.np.linalg, "eigh", eigh_with_a_negative_eigenvalue)
+        pca = AlphaStablePCA(shape_estimation_method="tyler").fit(X)
+
+        assert pca.explained_variance_[-1] == 0.0
+        assert np.all(pca.explained_variance_ratio_ >= 0)
+
+    def test_constant_features_give_zero_ratios(self):
+        X = np.tile([1.0, 2.0, 3.0], (10, 1))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            pca = AlphaStablePCA().fit(X)
+
+        assert np.array_equal(pca.explained_variance_, np.zeros(N_FEATURES))
+        assert np.array_equal(pca.explained_variance_ratio_, np.zeros(N_FEATURES))
 
 
 @parametrize_with_checks([AlphaStablePCA(shape_estimation_method=method) for method in METHODS])
