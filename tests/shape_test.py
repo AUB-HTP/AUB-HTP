@@ -552,7 +552,7 @@ class TestAlphaStableShapeValidation:
         """score was never implemented, so it was removed."""
         assert not hasattr(AlphaStableShape(), "score")
 
-    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, np.nan, None, "abc"])
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, np.nan, None, "abc", "1.5", True])
     def test_rejects_bad_alpha(self, alpha):
         X = sample_sub_gaussian(200, 1.0, np.eye(2), np.zeros(2), seed=9)
         with pytest.raises(ValueError, match="alpha must be in"):

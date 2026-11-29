@@ -178,7 +178,7 @@ class TestAlphaStablePCAValidation:
         with pytest.raises(ValueError, match="shape_estimation_method must be one of"):
             AlphaStablePCA(shape_estimation_method="unknown").fit(sample(1.0))
 
-    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, None, "abc"])
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, None, "abc", "1.5", True])
     def test_rejects_bad_alpha(self, alpha):
         with pytest.raises(ValueError, match="alpha must be in"):
             AlphaStablePCA(alpha=alpha).fit(sample(1.0))
