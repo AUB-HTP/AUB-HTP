@@ -7,10 +7,11 @@ from sklearn.exceptions import ConvergenceWarning
 from aub_htp.machine_learning import AlphaStableShape
 from aub_htp.machine_learning.shape import shape as shape_module
 from aub_htp.machine_learning.shape.log_difference import estimate_correlation_log_difference
-from aub_htp.machine_learning.shape.ratio import compute_correlation_element, estimate_correlation_ratio
+from aub_htp.machine_learning.shape.ratio import compute_correlation_element, estimate_correlation_ratio, fit_cauchy_1d
 from aub_htp.machine_learning.shape.sheppard import estimate_correlation_sheppard
 from aub_htp.machine_learning.shape.tyler import estimate_correlation_tyler
 from aub_htp.machine_learning.shape.utils import repair_correlation_matrix
+from helpers import make_shape_matrix, sample_sub_gaussian
 
 RATIO_METHODS = ["ratio-1", "ratio-2", "ratio-3"]
 METHODS = RATIO_METHODS + ["log-difference", "sheppard", "tyler"]
@@ -23,30 +24,6 @@ SCALES = [1e-6, 1e6]
 N_SAMPLES = 4000
 SIGMA = np.array([1.0, 2.0])
 LOCATION = np.array([3.0, -1.0])
-
-
-def sample_sub_gaussian(n_samples, alpha, shape_matrix, location, seed):
-    """Rows are location + sqrt(A) G, with G ~ N(0, shape_matrix) and
-    A ~ S(alpha/2, 1, cos(pi alpha/4)^(2/alpha), 0), sampled with Kanter's formula."""
-    rng = np.random.default_rng(seed)
-    n_features = shape_matrix.shape[0]
-    G = rng.multivariate_normal(np.zeros(n_features), shape_matrix, size=n_samples)
-    if alpha == 2.0:
-        A = np.ones(n_samples)
-    else:
-        a = alpha / 2.0
-        U = rng.uniform(0.0, np.pi, n_samples)
-        E = rng.exponential(1.0, n_samples)
-        A = (
-            np.sin(a * U) / np.sin(U) ** (1.0 / a)
-            * (np.sin((1.0 - a) * U) / E) ** ((1.0 - a) / a)
-        )
-    return location + np.sqrt(A)[:, None] * G
-
-
-def make_shape_matrix(sigma, correlation_matrix):
-    sigma = np.asarray(sigma, dtype=float)
-    return sigma[:, None] * np.asarray(correlation_matrix, dtype=float) * sigma[None, :]
 
 
 def to_sigma_and_correlation(shape_matrix):
@@ -169,6 +146,66 @@ class TestRatioZeroHandling:
         correlation_matrix_of_tiny = estimate_correlation_ratio(1e-20 * X, 1e-20 * SIGMA, equation=equation)
 
         assert np.allclose(correlation_matrix_of_tiny, correlation_matrix, rtol=0.0, atol=1e-2)
+
+    @pytest.mark.parametrize("equation", [1, 2, 3])
+    def test_rows_with_infinite_ratio_are_left_out(self, equation):
+        """x_i / x_j can overflow to inf: the result is the same as without those rows."""
+        shape_matrix = make_shape_matrix(SIGMA, [[1.0, 0.5], [0.5, 1.0]])
+        X = sample_sub_gaussian(N_SAMPLES, 1.0, shape_matrix, np.zeros(2), seed=10)
+        X_with_overflow = X.copy()
+        X_with_overflow[::2] = [1e200, 1e-200]
+
+        correlation_matrix = estimate_correlation_ratio(X[1::2], SIGMA, equation=equation)
+        correlation_matrix_with_overflow = estimate_correlation_ratio(X_with_overflow, SIGMA, equation=equation)
+
+        assert np.array_equal(correlation_matrix_with_overflow, correlation_matrix)
+
+    def test_pair_with_only_infinite_ratios_gets_zero_with_a_warning(self):
+        X = np.tile([1e200, 1e-200], (10, 1))
+
+        with pytest.warns(UserWarning, match="fewer than 2 samples"):
+            correlation_matrix = estimate_correlation_ratio(X, SIGMA)
+
+        assert np.array_equal(correlation_matrix, np.eye(2))
+
+
+class TestFitCauchy1d:
+
+    @pytest.mark.parametrize("mu, gamma", [(0.0, 1.0), (3.0, 0.5), (-2.0, 4.0)])
+    def test_recovers_mu_and_gamma(self, mu, gamma):
+        rng = np.random.default_rng(25)
+        data = mu + gamma * rng.standard_cauchy(N_SAMPLES)
+
+        mu_estimate, gamma_estimate = fit_cauchy_1d(data)
+
+        assert abs(mu_estimate - mu) < 0.1 * gamma
+        assert abs(gamma_estimate / gamma - 1.0) < 0.1
+
+    def test_zero_interquartile_range_gives_zero_gamma_and_no_step(self):
+        """The quartiles and the median are all 0, so gamma = 0 and mu stays at the median."""
+        data = np.repeat([-1.0, 0.0, 1.0], [20, 60, 20])
+        assert fit_cauchy_1d(data) == (0.0, 0.0)
+
+    def test_keeps_old_gamma_when_new_one_is_not_positive(self):
+        """The start is mu = 0, gamma = 1. The step gives gamma = -0.04, which is dropped,
+        and mu = -0.48, which is kept."""
+        data = np.repeat([-2.0, 0.0], [30, 70])
+
+        mu, gamma = fit_cauchy_1d(data)
+
+        assert np.isclose(mu, -0.48, rtol=1e-12, atol=0.0)
+        assert gamma == 1.0
+
+    @pytest.mark.parametrize("scale", [1e-150, 1e150])
+    def test_scales_with_the_data(self, scale):
+        """mu and gamma scale with z, even where gamma^3 would underflow or overflow."""
+        data = 0.3 + 0.5 * np.random.default_rng(25).standard_cauchy(N_SAMPLES)
+
+        mu, gamma = fit_cauchy_1d(data)
+        mu_scaled, gamma_scaled = fit_cauchy_1d(scale * data)
+
+        assert np.isclose(mu_scaled, scale * mu, rtol=1e-12, atol=0.0)
+        assert np.isclose(gamma_scaled, scale * gamma, rtol=1e-12, atol=0.0)
 
 
 class TestRatioEquations:
@@ -515,8 +552,8 @@ class TestAlphaStableShapeValidation:
         """score was never implemented, so it was removed."""
         assert not hasattr(AlphaStableShape(), "score")
 
-    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5])
-    def test_rejects_alpha_outside_range(self, alpha):
+    @pytest.mark.parametrize("alpha", [0.0, -1.0, 2.5, np.nan, None, "abc", "1.5", True])
+    def test_rejects_bad_alpha(self, alpha):
         X = sample_sub_gaussian(200, 1.0, np.eye(2), np.zeros(2), seed=9)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="alpha must be in"):
             AlphaStableShape(alpha=alpha).fit(X)

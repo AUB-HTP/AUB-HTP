@@ -1,6 +1,6 @@
 from typing import Literal
 import numpy as np
-from .utils import fit_location_and_power, warn_pairs_without_samples
+from .utils import warn_pairs_without_samples
 
 RatioEquationLiteral = Literal[1, 2, 3]
 
@@ -14,7 +14,7 @@ def estimate_correlation_ratio(
     """
     Estimate correlation matrix R using the ratio trick:
 
-        z_ij = X_i / X_j  (assuming centered data; rows with X_i = 0 or X_j = 0 are left out)
+        z_ij = X_i / X_j  (assuming centered data; rows with X_i = 0, X_j = 0 or an infinite ratio are left out)
         Fit Cauchy(z_ij) → (μ_ij, γ_ij)
         Convert to ρ_ij with the selected equation (see compute_correlation_element).
 
@@ -37,11 +37,14 @@ def estimate_correlation_ratio(
         for j in range(i + 1, d):
             den_j = data[:, j]
             mask = (num_i != 0) & (den_j != 0)
+            with np.errstate(over="ignore"):
+                z = num_i[mask] / den_j[mask]
+            # A ratio that overflows to inf would make the Cauchy fit nan.
+            z = z[np.isfinite(z)]
             # rho_ij stays 0 if there are too few ratios to fit.
-            if mask.sum() < 2:
+            if z.size < 2:
                 has_pair_without_samples = True
                 continue
-            z = num_i[mask] / den_j[mask]
             mu_ij, gam_ij = fit_cauchy_1d(z)
             rho = compute_correlation_element(mu_ij, gam_ij, small_sigma[i], small_sigma[j], equation)
             correlation_matrix[i, j] = correlation_matrix[j, i] = float(np.clip(rho, -1.0, 1.0))
@@ -57,12 +60,33 @@ def estimate_correlation_ratio(
 
 def fit_cauchy_1d(data: np.ndarray) -> tuple[float, float]:
     """
-    Fit a Cauchy(μ, γ) to 1-D data using our α=1 location/power solver.
+    Fit a Cauchy(μ, γ) to 1-D data in O(n), with no optimizer.
+
+    Start from μ = median and γ = half the interquartile range, then take one
+    Fisher scoring step on the Cauchy log-likelihood. With u_k = (z_k − μ) / γ
+    and w_k = 1 / (1 + u_k²), using the old μ and γ on both right sides:
+
+        μ ← μ + (4γ / n) Σ u_k w_k
+        γ ← γ (3 − (4 / n) Σ w_k)
+
+    The step is skipped if γ = 0, since u_k is then undefined.
+    The old γ is kept if the new one is ≤ 0. The new μ is kept in that case.
 
     Returns (μ̂, γ̂).
     """
-    # For α=1, the α-power of the data centered at μ̂ equals the Cauchy scale γ.
-    return fit_location_and_power(data, alpha=1.0)
+    data = np.asarray(data, dtype=float)
+    lower_quartile, mu, upper_quartile = np.percentile(data, [25.0, 50.0, 75.0])
+    gamma = 0.5 * (upper_quartile - lower_quartile)
+    if gamma == 0:
+        return float(mu), float(gamma)
+
+    scaled_residuals = (data - mu) / gamma
+    weights = 1.0 / (1.0 + scaled_residuals ** 2)
+    new_mu = mu + 4.0 * gamma * np.mean(scaled_residuals * weights)
+    new_gamma = gamma * (3.0 - 4.0 * np.mean(weights))
+    if new_gamma <= 0:
+        new_gamma = gamma
+    return float(new_mu), float(new_gamma)
 
 
 def compute_correlation_element(

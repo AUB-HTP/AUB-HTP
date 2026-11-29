@@ -10,7 +10,13 @@ import numpy as np
 
 def _settle_alpha(alpha: float) -> float:
     """Check alpha and return it as a float, set to exactly 1 or 2 when close to them."""
-    alpha = float(alpha)
+    # float() would turn "1.5" into 1.5 and True into 1.0.
+    if isinstance(alpha, (str, bytes, bool, np.bool_)):
+        raise ValueError(f"alpha must be in (0, 2], got {alpha!r}.")
+    try:
+        alpha = float(alpha)
+    except (TypeError, ValueError):
+        raise ValueError(f"alpha must be in (0, 2], got {alpha!r}.") from None
     if not (0 < alpha <= 2):
         raise ValueError(f"alpha must be in (0, 2], got {alpha!r}.")
     if np.isclose(alpha, 1):
