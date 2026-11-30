@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 from scipy.special import gamma, gammaln, ndtr
 
+from aub_htp.cdf import zolotarev
+from aub_htp.cdf.taylor import taylor_cdf_near_zero
 from aub_htp.cdf.zolotarev import generate_cdf, generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
 
@@ -205,3 +207,16 @@ def test_slope_at_zero_equals_pdf_at_zero(alpha, beta):
     ) / (2 * h)
 
     assert slope == pytest.approx(pdf_at_zero, rel=1e-6)
+
+
+@pytest.mark.parametrize("alpha", [1.05, 1.3, 1.5, 1.9])
+@pytest.mark.parametrize("beta", [-0.9, 0.0, 0.5])
+@pytest.mark.parametrize("x", [1e-4, 1e-3, 5e-3, 9.9e-3])
+def test_integral_matches_series_below_switch(monkeypatch, alpha, beta, x):
+    # Below TAYLOR_MAX_X both the integral and the series are valid, so with
+    # the series switched off the integral must reproduce it. Otherwise the
+    # cdf jumps at x = TAYLOR_MAX_X, where one hands over to the other.
+    monkeypatch.setattr(zolotarev, "TAYLOR_MAX_X", 0.0)
+    series = taylor_cdf_near_zero(x, alpha, theta0_stable(alpha, beta))
+
+    assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(series, abs=1e-13)

@@ -124,7 +124,9 @@ def generate_cdf_one_point(x, alpha, beta):
             -theta0,
             np.pi / 2,
             points=transition_points(log_g, -theta0, np.pi / 2),    # BREAKPOINTS
-            epsabs=1e-8
+            epsabs=1e-14,
+            epsrel=1e-12,
+            limit=200
         )
 
     if alpha < 1:
