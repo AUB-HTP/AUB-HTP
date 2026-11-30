@@ -2,9 +2,34 @@
 
 import numpy as np
 import pytest
-from scipy.special import ndtr
+from scipy.special import gamma, gammaln, ndtr
 
 from aub_htp.cdf.zolotarev import generate_cdf, generate_cdf_one_point
+from aub_htp.pdf.zolotarev import theta0_stable
+
+
+def taylor_cdf_at_zero(x, alpha, beta, terms=60):
+    """
+    Taylor series of the S1 cdf at x = 0, built from the pdf derivatives:
+
+        F(x) = F(0) + sum_k f^(k)(0) x^(k+1) / (k+1)!
+        F(0) = 1/2 - theta0/pi
+        f^(k)(0) = Gamma((k+1)/alpha) cos(alpha theta0)^((k+1)/alpha)
+                   Re[(-i)^k e^{i(k+1) theta0}] / (pi alpha)
+
+    Convergent for alpha > 1, so exact to rounding for small x > 0.
+    """
+    theta0 = theta0_stable(alpha, beta)
+    total = 0.5 - theta0 / np.pi
+    for k in range(terms):
+        log_magnitude = (
+            gammaln((k + 1) / alpha) - np.log(alpha)
+            + (k + 1) / alpha * np.log(np.cos(alpha * theta0))
+            + (k + 1) * np.log(x) - gammaln(k + 2)
+        )
+        phase = np.real((-1j) ** k * np.exp(1j * (k + 1) * theta0))
+        total += np.exp(log_magnitude) * phase / np.pi
+    return total
 
 
 @pytest.mark.parametrize(
@@ -148,3 +173,35 @@ def test_scipy_values(alpha, beta, x, expected):
 
     assert np.isfinite(actual)
     assert actual == pytest.approx(expected, abs=1e-8)
+
+
+# levy_stable.cdf returns exactly F(0) for |x| below about 5e-3, so near zero
+# the reference is the Taylor series at 0 instead.
+@pytest.mark.parametrize("alpha", [1.3, 1.5, 1.9])
+@pytest.mark.parametrize("beta", [-0.9, 0.0, 0.5])
+@pytest.mark.parametrize("x", [1e-8, 1e-6, 3e-5, 1e-4])
+def test_near_zero_matches_taylor(alpha, beta, x):
+    actual = generate_cdf_one_point(x, alpha, beta)
+
+    assert actual == pytest.approx(taylor_cdf_at_zero(x, alpha, beta), abs=1e-12)
+
+
+@pytest.mark.parametrize("alpha,beta", [(1.3, 0.0), (1.5, 0.5), (1.9, -0.9)])
+def test_slope_at_zero_equals_pdf_at_zero(alpha, beta):
+    # F' = f, and f(0) has the closed form
+    # Gamma(1 + 1/alpha) cos(alpha theta0)^(1/alpha) cos(theta0) / pi.
+    theta0 = theta0_stable(alpha, beta)
+    pdf_at_zero = (
+        gamma(1 + 1 / alpha)
+        * np.cos(alpha * theta0) ** (1 / alpha)
+        * np.cos(theta0)
+        / np.pi
+    )
+
+    h = 1e-6
+    slope = (
+        generate_cdf_one_point(h, alpha, beta)
+        - generate_cdf_one_point(-h, alpha, beta)
+    ) / (2 * h)
+
+    assert slope == pytest.approx(pdf_at_zero, rel=1e-6)

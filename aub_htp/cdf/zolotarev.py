@@ -3,6 +3,7 @@ from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from aub_htp.pdf.zolotarev import theta0_stable
+from aub_htp.cdf.taylor import TAYLOR_MAX_X, taylor_cdf_near_zero
 
 def calculate_log_V(alpha, theta0):
     """
@@ -100,8 +101,15 @@ def generate_cdf_one_point(x, alpha, beta):
         return 1.0 - generate_cdf_one_point(-x, alpha, -beta)
 
     theta0 = theta0_stable(alpha, beta)
+    cdf_at_zero = 0.5 - theta0 / np.pi
     if x == 0:
-            return 0.5 - theta0 / np.pi
+        return cdf_at_zero
+
+    if alpha > 1 and x < TAYLOR_MAX_X:
+        value = taylor_cdf_near_zero(x, alpha, theta0)
+        if value is not None:
+            return value
+
     log_V = calculate_log_V(alpha, theta0)
 
     exponent = alpha / (alpha - 1)
@@ -120,7 +128,7 @@ def generate_cdf_one_point(x, alpha, beta):
         )
 
     if alpha < 1:
-        return 0.5 - theta0 / np.pi + value / np.pi
+        return cdf_at_zero + value / np.pi
     else:
         return 1 - value / np.pi
 
