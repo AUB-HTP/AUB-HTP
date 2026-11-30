@@ -307,6 +307,28 @@ class TestCdfContinuity:
             assert abs(jump) < 1e-8, f"jump of {jump:.1e} at x = {cut:+.4g}"
 
 
+class TestCdfAlphaOne:
+    """alpha = 1 has its own Zolotarev formula and was missing from CONFIGURATIONS."""
+
+    @pytest.mark.xfail(
+        strict=True,
+        reason="switching table predates the Zolotarev fixes and routes alpha = 1 "
+               "to the numerical method (off by up to 6e-3); fixed by regenerating it",
+    )
+    @pytest.mark.parametrize(
+        # Fixed Zolotarev and levy_stable.cdf agree on these to 5e-16.
+        "beta,x,expected",
+        [
+            (0.5, 1.0, 0.6635450982516818),
+            (0.5, -1.0, 0.16544377720976566),
+            (-0.5, 0.5, 0.7135914767049377),
+            (1.0, 2.0, 0.7041078620442087),
+        ],
+    )
+    def test_values(self, beta, x, expected):
+        assert generate_alpha_stable_cdf(x, 1.0, beta) == pytest.approx(expected, abs=1e-10)
+
+
 class TestCdfParameterValidation:
     """Out-of-domain parameters are rejected."""
 
