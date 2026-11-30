@@ -10,7 +10,7 @@ Covered here:
 import pytest
 import numpy as np
 
-from aub_htp.cdf.numericalIntegrationOfWrapperPDF import generate_cdf_one_point
+from aub_htp.cdf.numerical import generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
 
 

@@ -5,7 +5,7 @@ from functools import lru_cache
 
 from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
-from .numericalIntegrationOfWrapperPDF import generate_cdf as generate_cdf_numerical
+from .numerical import generate_cdf as generate_cdf_numerical
 from .skorohod import generate_cdf as generate_cdf_skorohod
 
 
