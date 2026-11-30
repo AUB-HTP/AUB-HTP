@@ -265,6 +265,48 @@ class TestSwitchingTable:
         assert "->" in describe_intervals(1.5, 0.0)
 
 
+# The switching table predates the Zolotarev fixes. For these alpha < 1 cases
+# it hands over from the numerical method to the Skorohod series at a point
+# where the numerical method is off by up to ~1e-6, so the cdf jumps there.
+STALE_SWITCHING_TABLE = pytest.mark.xfail(
+    strict=True,
+    reason="switching table predates the Zolotarev fixes; the numerical method "
+           "is off by up to ~1e-6 at the numerical -> Skorohod switch; fixed by "
+           "regenerating it",
+)
+STALE_SWITCHING_TABLE_CASES = {
+    (0.35, -0.80), (0.50, 0.50), (0.80, -0.50), (0.70, 0.50), (0.50, 0.90),
+}
+CONTINUITY_CASES = [
+    pytest.param(alpha, beta, marks=STALE_SWITCHING_TABLE)
+    if (alpha, beta) in STALE_SWITCHING_TABLE_CASES
+    else (alpha, beta)
+    for alpha, beta in CONFIGURATIONS + [(0.70, 0.50), (0.50, 0.90)]
+]
+
+
+class TestCdfContinuity:
+    """The cdf is continuous, so it must not jump where the methods hand over."""
+
+    @pytest.mark.parametrize("alpha,beta", CONTINUITY_CASES)
+    def test_no_jump_at_origin_or_switch_points(self, alpha, beta):
+        """
+        F(c + eps) - F(c - eps) is about 2 eps f(c), far below 1e-8, at the
+        origin and at every switching boundary on both sides of it. The
+        negative side reflects with beta -> -beta, so its boundaries come from
+        the -beta table.
+        """
+        eps = 1e-12
+        cuts = [0.0]
+        cuts += [hi for _, hi, _ in generate_switching_intervals(alpha, beta) if np.isfinite(hi)]
+        cuts += [-hi for _, hi, _ in generate_switching_intervals(alpha, -beta) if np.isfinite(hi)]
+
+        for cut in cuts:
+            jump = (generate_alpha_stable_cdf(cut + eps, alpha, beta)
+                    - generate_alpha_stable_cdf(cut - eps, alpha, beta))
+            assert abs(jump) < 1e-8, f"jump of {jump:.1e} at x = {cut:+.4g}"
+
+
 class TestCdfParameterValidation:
     """Out-of-domain parameters are rejected."""
 
