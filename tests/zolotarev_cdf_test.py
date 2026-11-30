@@ -1,4 +1,4 @@
-# tests/test_zolotarev_cdf.py
+# tests/zolotarev_cdf_test.py
 
 import numpy as np
 import pytest
