@@ -51,11 +51,12 @@ def generate_cdf_one_point(x, alpha, beta):
     Taylor cdf at one point.
 
     - x < 0 uses the reflection identity F(x; alpha, beta) = 1 - F(-x; alpha, -beta).
-    - Returns nan where the series cannot give a value: alpha = 1 (theta0 is not
-      defined by the alpha != 1 formula), or no convergence within max_terms.
+    - Raises NotImplementedError for alpha = 1, where theta0 is not defined by
+      the alpha != 1 formula.
+    - Returns nan where the series does not converge within max_terms.
     """
     if alpha == 1:
-        return np.nan
+        raise NotImplementedError("Taylor cdf: alpha = 1 is not implemented.")
 
     if x < 0:
         return 1.0 - generate_cdf_one_point(-x, alpha, -beta)

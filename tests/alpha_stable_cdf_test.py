@@ -17,6 +17,8 @@ Covered here:
 - the switching table loads and covers the positive axis
 """
 
+import importlib
+
 import pytest
 import numpy as np
 from scipy.stats import levy_stable
@@ -24,6 +26,10 @@ from scipy.stats import levy_stable
 from aub_htp import alpha_stable
 from aub_htp.cdf import generate_alpha_stable_cdf
 from aub_htp.cdf.cdf import describe_intervals, generate_switching_intervals
+
+# The module itself, for monkeypatching. Imported by name because the package
+# re-exports a function from it.
+cdf_module = importlib.import_module("aub_htp.cdf.cdf")
 
 
 # (alpha, beta) pairs spanning both sides of alpha = 1 and a range of skew.
@@ -335,14 +341,52 @@ class TestCdfParameterValidation:
     @pytest.mark.parametrize("alpha", [-0.5, 0.0, 2.5])
     def test_invalid_alpha_raises(self, alpha):
         """alpha must satisfy 0 < alpha <= 2."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             generate_alpha_stable_cdf(np.array([0.0]), alpha, 0.0)
 
     @pytest.mark.parametrize("beta", [-1.5, 1.5])
     def test_invalid_beta_raises(self, beta):
         """beta must satisfy -1 <= beta <= 1."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             generate_alpha_stable_cdf(np.array([0.0]), 1.5, beta)
+
+
+class TestCdfUnsupportedMethod:
+    """
+    A method raises NotImplementedError for parameters it does not support,
+    and the wrapper then falls back to another method. Any other exception
+    is a bug and must reach the caller.
+    """
+
+    X = np.array([0.1, 1.0, 5.0])
+
+    @staticmethod
+    def route_everything_to(monkeypatch, method):
+        monkeypatch.setattr(
+            cdf_module, "generate_switching_intervals",
+            lambda alpha, beta: [(-np.inf, np.inf, method)],
+        )
+
+    def test_unsupported_method_is_refilled(self, monkeypatch):
+        """Zolotarev does not support Cauchy, so the refill must take over."""
+        self.route_everything_to(monkeypatch, 1)
+        refilled = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
+
+        self.route_everything_to(monkeypatch, 0)
+        actual = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
+
+        assert np.all(np.isfinite(actual))
+        np.testing.assert_array_equal(actual, refilled)
+
+    def test_other_errors_propagate(self, monkeypatch):
+        def broken(X, alpha, beta):
+            raise RuntimeError("bug inside a method")
+
+        self.route_everything_to(monkeypatch, 0)
+        monkeypatch.setattr(cdf_module, "generate_cdf_zolotarev", broken)
+
+        with pytest.raises(RuntimeError):
+            generate_alpha_stable_cdf(self.X, 1.5, 0.0)
 
 
 @pytest.fixture(autouse=True)

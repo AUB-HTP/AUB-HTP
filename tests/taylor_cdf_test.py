@@ -6,7 +6,8 @@ Covered here:
 - agreement with SciPy away from the origin for alpha > 1, where the series
   converges for every x
 - the reflection identity used for x < 0
-- nan where the series cannot give a value
+- NotImplementedError at alpha = 1
+- nan where the series does not converge
 - the vectorized wrapper
 """
 
@@ -41,7 +42,7 @@ class TestTaylorCdfValues:
 
 
 class TestTaylorCdfStructure:
-    """Reflection, nan cases and the vectorized wrapper."""
+    """Reflection, unsupported parameters, nan cases and the vectorized wrapper."""
 
     @pytest.mark.parametrize("alpha,beta", [(1.3, 0.5), (1.9, -0.9), (0.7, 0.5)])
     @pytest.mark.parametrize("x", [1e-6, 1e-3])
@@ -50,8 +51,10 @@ class TestTaylorCdfStructure:
         right = generate_cdf_one_point(x, alpha, -beta)
         assert left == pytest.approx(1.0 - right, abs=1e-15)
 
-    def test_alpha_one_is_nan(self):
-        assert np.isnan(generate_cdf_one_point(0.1, 1.0, 0.5))
+    @pytest.mark.parametrize("beta", [0.0, 0.5])
+    def test_alpha_one_not_implemented(self, beta):
+        with pytest.raises(NotImplementedError):
+            generate_cdf_one_point(0.1, 1.0, beta)
 
     @pytest.mark.parametrize("alpha,beta,x", [(0.5, 0.9, 0.1), (0.7, 0.5, 1.0)])
     def test_no_convergence_is_nan(self, alpha, beta, x):

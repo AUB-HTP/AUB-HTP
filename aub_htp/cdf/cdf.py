@@ -85,15 +85,23 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
         if not np.any(mask):
             continue
 
-        if method == 0:
-            cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
-        elif method == 1:
-            cdf[mask] = generate_cdf_numerical(X[mask], alpha, beta)
-        elif method == 2:
-            cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+        # A method raises NotImplementedError for parameters it does not
+        # support; those points stay nan and are refilled below.
+        try:
+            if method == 0:
+                cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
+            elif method == 1:
+                cdf[mask] = generate_cdf_numerical(X[mask], alpha, beta)
+            elif method == 2:
+                cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+        except NotImplementedError:
+            continue
 
-    # Refill, most broadly applicable method first. Zolotarev raises for
-    # alpha = 1, beta = 0, so each attempt is guarded.
+    # Refill, most broadly applicable method first.
+    # - A method that does not support (alpha, beta) raises NotImplementedError
+    #   and is skipped.
+    # - A method that cannot be accurate at a point returns nan there, and the
+    #   next method is tried for it.
     for generate_cdf_method in (generate_cdf_numerical,
                                 generate_cdf_zolotarev,
                                 generate_cdf_skorohod):
@@ -104,7 +112,7 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
 
         try:
             values = generate_cdf_method(X[mask_missing], alpha, beta)
-        except Exception:
+        except NotImplementedError:
             continue
 
         cdf[mask_missing] = np.where(np.isfinite(values), values, cdf[mask_missing])
@@ -131,10 +139,10 @@ def alpha_stable_cdf_core(X, alpha, beta, clip=True, enforce_monotone=True):
       beta = 0.
     """
     if not (0 < alpha <= 2):
-        raise Exception("Invalid alpha value")
+        raise ValueError(f"alpha must satisfy 0 < alpha <= 2, got {alpha}")
 
     if not (-1 <= beta <= 1):
-        raise Exception("Invalid beta value")
+        raise ValueError(f"beta must satisfy -1 <= beta <= 1, got {beta}")
 
     cdf = np.zeros_like(X)
 
