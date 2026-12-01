@@ -7,6 +7,11 @@ from aub_htp.pdf.zolotarev import theta0_stable
 # Below this x the Zolotarev cdf uses the series at the origin for alpha > 1.
 TAYLOR_MAX_X = 1e-2
 
+# Largest term times machine epsilon above which the sum is rejected. The
+# rounding error measured 25-60 times this, so accepted values are good to
+# about 1e-12.
+TAYLOR_CANCELLATION_TOL = 1e-14
+
 
 def taylor_cdf_near_zero(x, alpha, theta0, max_terms=200, tol=1e-17):
     """
@@ -28,9 +33,14 @@ def taylor_cdf_near_zero(x, alpha, theta0, max_terms=200, tol=1e-17):
       beta = 0.
     - Returns None if the series has not converged within max_terms, so the
       caller can fall back to another method.
+    - Also returns None if it converged through cancellation: at larger x the
+      terms grow far above the sum before they fall, and rounding of order
+      eps times the largest term is left in the result. At alpha = 2, x = 10
+      the terms reach 3e8 and the sum is off by 4.5e-6.
     """
     total = 0.5 - theta0 / np.pi
     log_scale = np.log(np.cos(alpha * theta0)) / alpha + np.log(x)
+    largest_magnitude = 0.0
 
     for k in range(max_terms):
         log_magnitude = (
@@ -38,9 +48,12 @@ def taylor_cdf_near_zero(x, alpha, theta0, max_terms=200, tol=1e-17):
             + (k + 1) * log_scale - gammaln(k + 2)
         )
         magnitude = np.exp(log_magnitude) / np.pi
+        largest_magnitude = max(largest_magnitude, magnitude)
         total += magnitude * np.real((-1j) ** k * np.exp(1j * (k + 1) * theta0))
 
         if magnitude < tol * abs(total):
+            if largest_magnitude * np.finfo(float).eps > TAYLOR_CANCELLATION_TOL:
+                return None
             return total
 
     return None
@@ -53,7 +66,8 @@ def generate_cdf_one_point(x, alpha, beta):
     - x < 0 uses the reflection identity F(x; alpha, beta) = 1 - F(-x; alpha, -beta).
     - Raises NotImplementedError for alpha = 1, where theta0 is not defined by
       the alpha != 1 formula.
-    - Returns nan where the series does not converge within max_terms.
+    - Returns nan where the series does not converge within max_terms, or
+      converges only through cancellation.
     """
     if alpha == 1:
         raise NotImplementedError("Taylor cdf: alpha = 1 is not implemented.")

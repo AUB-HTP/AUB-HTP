@@ -7,12 +7,14 @@ Covered here:
   converges for every x
 - the reflection identity used for x < 0
 - NotImplementedError at alpha = 1
-- nan where the series does not converge
+- nan where the series does not converge, or converges only through
+  cancellation
 - the vectorized wrapper
 """
 
 import numpy as np
 import pytest
+from scipy.special import ndtr
 
 from aub_htp.cdf.taylor import generate_cdf, generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
@@ -60,6 +62,19 @@ class TestTaylorCdfStructure:
     def test_no_convergence_is_nan(self, alpha, beta, x):
         # For alpha < 1 the series is only asymptotic, so it diverges at
         # moderate x and must return nan instead of a wrong number.
+        assert np.isnan(generate_cdf_one_point(x, alpha, beta))
+
+    @pytest.mark.parametrize("x", [1.0, 3.0, 5.0])
+    def test_gaussian_before_cancellation(self, x):
+        # alpha = 2 is Normal(0, variance 2). Up to x = 5 the terms stay small
+        # enough that the sum is still accurate.
+        expected = ndtr(x / np.sqrt(2))
+        assert generate_cdf_one_point(x, 2.0, 0.0) == pytest.approx(expected, abs=1e-12)
+
+    @pytest.mark.parametrize("alpha,beta,x", [(2.0, 0.0, 10.0), (2.0, 0.0, -10.0)])
+    def test_cancellation_is_nan(self, alpha, beta, x):
+        # The series converges here, but only after its terms reach 3e8, so
+        # rounding leaves an error of 4.5e-6. It must return nan instead.
         assert np.isnan(generate_cdf_one_point(x, alpha, beta))
 
     def test_vectorized_matches_one_point(self):
