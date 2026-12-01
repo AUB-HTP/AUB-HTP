@@ -1,3 +1,16 @@
+"""
+Zolotarev integral form of the alpha-stable cdf (S1, standard form).
+
+- Equations (4.5.2) alpha < 1, (4.5.3) alpha > 1 and (4.5.4) alpha = 1 of
+  Zolotarev, Chapter 4.5: a single integral over theta of exp(-g(theta)).
+- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1 except the Cauchy case.
+- For alpha > 1 and 0 < x < TAYLOR_MAX_X it uses the Taylor series at the
+  origin instead, where the integral loses F(x) - F(0) to quad's tolerance.
+- Raises NotImplementedError for alpha = 1, beta = 0 (Cauchy).
+- Integral tolerances: epsabs 1e-14, epsrel 1e-12 for alpha != 1, epsabs
+  1e-8 for alpha = 1, with breakpoints where the integrand falls from 1 to 0.
+"""
+
 import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
@@ -137,9 +150,10 @@ def generate_cdf_one_point(x, alpha, beta):
 
 def generate_cdf(X, alpha, beta):
     """
-    Vectorized wrapper.
+    Vectorized wrapper. Accepts a scalar or an array, and returns an array of
+    the same shape (a scalar becomes shape (1,)).
     """
-    X = np.asarray(X, dtype=float)
+    X = np.atleast_1d(np.asarray(X, dtype=float))
     return np.array(
-        [generate_cdf_one_point(x, alpha, beta) for x in X]
-    )
+        [generate_cdf_one_point(x, alpha, beta) for x in X.ravel()]
+    ).reshape(X.shape)

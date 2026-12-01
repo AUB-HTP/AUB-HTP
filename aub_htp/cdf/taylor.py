@@ -1,3 +1,15 @@
+"""
+Taylor series of the alpha-stable cdf at the origin (S1, standard form).
+
+- F(x) = F(0) + sum_k f^(k)(0) x^(k+1) / (k+1)!, with F(0) = 1/2 - theta0/pi.
+- alpha > 1: converges for every x, but is only accurate while its terms stay
+  small; beyond that it returns nan (from |x| of about 5.75 at alpha = 2).
+- alpha < 1: only asymptotic, so usable for very small x; returns nan where
+  it does not converge.
+- Raises NotImplementedError for alpha = 1.
+- The Zolotarev cdf uses it for alpha > 1 and 0 < x < TAYLOR_MAX_X.
+"""
+
 import numpy as np
 from scipy.special import gammaln
 
@@ -85,9 +97,10 @@ def generate_cdf_one_point(x, alpha, beta):
 
 def generate_cdf(X, alpha, beta):
     """
-    Vectorized wrapper.
+    Vectorized wrapper. Accepts a scalar or an array, and returns an array of
+    the same shape (a scalar becomes shape (1,)).
     """
-    X = np.asarray(X, dtype=float)
+    X = np.atleast_1d(np.asarray(X, dtype=float))
     return np.array(
-        [generate_cdf_one_point(x, alpha, beta) for x in X]
-    )
+        [generate_cdf_one_point(x, alpha, beta) for x in X.ravel()]
+    ).reshape(X.shape)

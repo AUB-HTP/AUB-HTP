@@ -220,3 +220,12 @@ def test_integral_matches_series_below_switch(monkeypatch, alpha, beta, x):
     series = taylor_cdf_near_zero(x, alpha, theta0_stable(alpha, beta))
 
     assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(series, abs=1e-13)
+
+
+def test_scalar_input_and_shape():
+    # generate_cdf accepts a scalar and keeps the shape of an array.
+    assert generate_cdf(0.5, 1.5, 0.0).shape == (1,)
+
+    X = np.array([[-1.0, 0.0], [0.5, 2.0]])
+    expected = [[generate_cdf_one_point(x, 1.5, 0.0) for x in row] for row in X]
+    np.testing.assert_array_equal(generate_cdf(X, 1.5, 0.0), expected)

@@ -1,3 +1,17 @@
+"""
+Skorohod tail series for the alpha-stable cdf (S1, standard form).
+
+- The wrapper in cdf.py uses only skorohod_tail_series_sf and generate_cdf at
+  the bottom of the file: the tail expansion of P(X > x), built in log space
+  and truncated per point at its smallest term.
+- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1 except alpha = 1 with
+  beta != 0, which raises NotImplementedError. Cauchy uses its closed form.
+- Returns nan where the series is not accurate: at and near x = 0, and
+  wherever the smallest retained term is not small relative to the sum.
+- Formulas I-VI, earlier in the file, are reference implementations of
+  Skorohod's formulas; the wrapper does not use them.
+"""
+
 import numpy as np
 from functools import lru_cache
 from scipy.integrate import quad
@@ -276,3 +290,10 @@ def generate_cdf(X, alpha, beta):
         F[neg] = skorohod_tail_series_sf(-X[neg], alpha, -beta)
 
     return F
+
+
+def generate_cdf_one_point(x, alpha, beta):
+    """
+    Skorohod cdf at one point, for the same interface as the other methods.
+    """
+    return float(generate_cdf(np.array([x]), alpha, beta)[0])

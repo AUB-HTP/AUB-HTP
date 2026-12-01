@@ -7,12 +7,13 @@ Covered here:
 - the mass left of the origin, which has the closed form F(0) = 1/2 - theta0/pi
   for alpha != 1, and comes from the Zolotarev integral for alpha = 1
 - the Cauchy closed form, which checks the alpha = 1 path end to end
+- scalar input and array shape in the vectorized wrapper
 """
 
 import pytest
 import numpy as np
 
-from aub_htp.cdf.numerical import generate_cdf_one_point
+from aub_htp.cdf.numerical import generate_cdf, generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
 
 
@@ -59,3 +60,14 @@ class TestNumericalCdfAlphaOne:
         """
         expected = 0.5 + np.arctan(x) / np.pi
         assert generate_cdf_one_point(x, 1.0, 0.0) == pytest.approx(expected, abs=5e-5)
+
+
+class TestNumericalCdfInterface:
+    """generate_cdf accepts a scalar and keeps the shape of an array."""
+
+    def test_scalar_input_and_shape(self):
+        assert generate_cdf(0.5, 1.5, 0.0).shape == (1,)
+
+        X = np.array([[-1.0, 0.0], [0.5, 2.0]])
+        expected = [[generate_cdf_one_point(x, 1.5, 0.0) for x in row] for row in X]
+        np.testing.assert_array_equal(generate_cdf(X, 1.5, 0.0), expected)

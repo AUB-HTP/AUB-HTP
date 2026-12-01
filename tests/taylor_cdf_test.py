@@ -9,7 +9,7 @@ Covered here:
 - NotImplementedError at alpha = 1
 - nan where the series does not converge, or converges only through
   cancellation
-- the vectorized wrapper
+- the vectorized wrapper, including scalar input and array shape
 """
 
 import numpy as np
@@ -80,4 +80,11 @@ class TestTaylorCdfStructure:
     def test_vectorized_matches_one_point(self):
         X = np.array([-0.5, -1e-4, 0.0, 1e-4, 0.5])
         expected = [generate_cdf_one_point(x, 1.5, 0.5) for x in X]
+        np.testing.assert_array_equal(generate_cdf(X, 1.5, 0.5), expected)
+
+    def test_scalar_input_and_shape(self):
+        assert generate_cdf(0.5, 1.5, 0.5).shape == (1,)
+
+        X = np.array([[-0.5, 0.0], [1e-4, 0.5]])
+        expected = [[generate_cdf_one_point(x, 1.5, 0.5) for x in row] for row in X]
         np.testing.assert_array_equal(generate_cdf(X, 1.5, 0.5), expected)
