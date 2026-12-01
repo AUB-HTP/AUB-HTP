@@ -1,8 +1,24 @@
 import numpy as np
 from scipy.integrate import quad
 
+from aub_htp.cdf.zolotarev import generate_cdf_one_point as zolotarev_cdf_one_point
 from aub_htp.pdf import generate_alpha_stable_pdf
 from aub_htp.pdf.zolotarev import theta0_stable
+
+
+def exact_cdf_at_zero(alpha, beta):
+    """
+    F(0) in standard form (gamma = 1, delta = 0).
+    - alpha != 1: the closed form 1/2 - theta0/pi.
+    - alpha = 1, beta = 0 (Cauchy): 1/2 by symmetry.
+    - alpha = 1, beta != 0: no closed form, so the Zolotarev integral at x = 0,
+      which is accurate to rounding there.
+    """
+    if alpha != 1:
+        return 0.5 - theta0_stable(alpha, beta) / np.pi
+    if beta == 0:
+        return 0.5
+    return zolotarev_cdf_one_point(0.0, 1.0, beta)
 
 
 def generate_cdf_one_point(x, alpha, beta, gamma=1.0, delta=0.0, epsabs=1e-8):
@@ -14,12 +30,12 @@ def generate_cdf_one_point(x, alpha, beta, gamma=1.0, delta=0.0, epsabs=1e-8):
 
     pdf = lambda t: generate_alpha_stable_pdf(np.array([t]), alpha, beta, gamma, delta)[0]
 
-    # Mass left of the origin. For alpha != 1 in standard form (gamma = 1,
-    # delta = 0) it is known exactly, F(0) = 1/2 - theta0/pi. Integrating the
-    # interpolated pdf over (-inf, 0] instead is off by up to ~6e-5, and
+    # Mass left of the origin. In standard form (gamma = 1, delta = 0) it is
+    # known exactly. Integrating the interpolated pdf over (-inf, 0] instead
+    # is off by up to ~6e-5 for alpha != 1 and ~6e-3 for alpha = 1, and
     # differently for beta and -beta, so the assembled cdf jumped at x = 0.
-    if alpha != 1 and gamma == 1 and delta == 0:
-        cdf_at_zero = 0.5 - theta0_stable(alpha, beta) / np.pi
+    if gamma == 1 and delta == 0:
+        cdf_at_zero = exact_cdf_at_zero(alpha, beta)
     else:
         cdf_at_zero, _ = quad(pdf, -np.inf, 0, epsabs=epsabs)
 

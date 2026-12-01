@@ -5,6 +5,8 @@ The method integrates the pdf wrapper, F(x) = int_{-inf}^{x} f(t) dt.
 
 Covered here:
 - the mass left of the origin, which has the closed form F(0) = 1/2 - theta0/pi
+  for alpha != 1, and comes from the Zolotarev integral for alpha = 1
+- the Cauchy closed form, which checks the alpha = 1 path end to end
 """
 
 import pytest
@@ -28,3 +30,32 @@ class TestNumericalCdfOrigin:
         """
         expected = 0.5 - theta0_stable(alpha, beta) / np.pi
         assert generate_cdf_one_point(1e-12, alpha, beta) == pytest.approx(expected, abs=1e-9)
+
+    @pytest.mark.parametrize(
+        # levy_stable.cdf(0, 1, beta), which agrees with the Zolotarev
+        # integral to 1e-16 here; beta = 0 is 1/2 by symmetry, and -beta
+        # follows from F(0; -beta) = 1 - F(0; beta).
+        "beta,expected",
+        [
+            (0.0, 0.5),
+            (0.5, 0.43751148385908784),
+            (-0.5, 1 - 0.43751148385908784),
+            (1.0, 0.3652387015123748),
+        ],
+    )
+    def test_mass_left_of_origin_alpha_one(self, beta, expected):
+        """alpha = 1 has no closed form for F(0) when beta != 0."""
+        assert generate_cdf_one_point(1e-12, 1.0, beta) == pytest.approx(expected, abs=1e-9)
+
+
+class TestNumericalCdfAlphaOne:
+    """With the exact F(0), what is left is the error of integrating the pdf."""
+
+    @pytest.mark.parametrize("x", [-5.0, -1.0, 1.0, 5.0])
+    def test_cauchy_closed_form(self, x):
+        """
+        F(x) = 1/2 + arctan(x)/pi. The error was 3.4e-3 with F(0) from
+        integrating the pdf, and is 2.3e-5 at |x| = 5 now.
+        """
+        expected = 0.5 + np.arctan(x) / np.pi
+        assert generate_cdf_one_point(x, 1.0, 0.0) == pytest.approx(expected, abs=5e-5)

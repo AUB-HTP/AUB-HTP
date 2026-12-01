@@ -319,7 +319,7 @@ class TestCdfAlphaOne:
     @pytest.mark.xfail(
         strict=True,
         reason="switching table predates the Zolotarev fixes and routes alpha = 1 "
-               "to the numerical method (off by up to 6e-3); fixed by regenerating it",
+               "to the numerical method (off by up to 3e-5); fixed by regenerating it",
     )
     @pytest.mark.parametrize(
         # Fixed Zolotarev and levy_stable.cdf agree on these to 5e-16.
