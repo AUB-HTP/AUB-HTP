@@ -15,6 +15,7 @@ Covered here:
 - tail decay exponent, which should recover -alpha
 - agreement with scipy where scipy is itself reliable
 - the switching table loads and covers the positive axis
+- invalid alpha or beta: ValueError from the core, nan from the frontend
 """
 
 import importlib
@@ -466,6 +467,33 @@ class TestFrontendCdfValues:
     def test_quantile_round_trip(self, q):
         """ppf is inverted from _cdf, so cdf(ppf(q)) must return q."""
         assert abs(alpha_stable.cdf(alpha_stable.ppf(q, 1.5, 0.0), 1.5, 0.0) - q) < 1e-6
+
+
+class TestFrontendCdfInvalidParameters:
+    """
+    The core raises ValueError for invalid alpha or beta (see
+    TestCdfParameterValidation), while the SciPy frontend returns nan, as
+    every rv_continuous does when _argcheck rejects its parameters.
+    """
+
+    @pytest.mark.parametrize(
+        "alpha,beta",
+        [(2.5, 0.0), (0.0, 0.0), (-0.5, 0.0), (1.5, 1.5), (1.5, -2.0), (np.nan, 0.0)],
+    )
+    def test_invalid_parameters_give_nan(self, alpha, beta):
+        assert np.isnan(alpha_stable.cdf(0.3, alpha, beta))
+        assert np.isnan(alpha_stable.sf(0.3, alpha, beta))
+        assert np.isnan(alpha_stable.ppf(0.5, alpha, beta))
+
+    def test_only_the_invalid_entry_is_nan(self):
+        values = alpha_stable.cdf(0.3, np.array([1.5, 2.5, 0.8]), 0.0)
+
+        assert np.isnan(values[1])
+        assert np.all(np.isfinite(values[[0, 2]]))
+
+    @pytest.mark.parametrize("alpha,beta", [(2.0, 0.0), (0.5, 1.0), (0.5, -1.0)])
+    def test_boundary_parameters_are_accepted(self, alpha, beta):
+        assert np.isfinite(alpha_stable.cdf(0.3, alpha, beta))
 
 
 class TestFrontendCdfParameterization:
