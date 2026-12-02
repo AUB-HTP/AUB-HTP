@@ -21,6 +21,9 @@ exp(-itx) phi(t) = m(t) exp(i (psi(t) - x t)), with m(t) = exp(-t^alpha) and
   Against the Zolotarev cdf it agrees to 1e-12 on 1436 points with
   0.3 <= alpha <= 2 and |x| up to 1e5; four further points at alpha = 0.3
   raise instead. Below alpha = 0.3 it is not reliable, so it refuses it.
+- Its error is larger near the origin when alpha is close to 1 and
+  |beta| = 1: 2.4e-11 at alpha = 1.05, x = 1e-6, where the Taylor and
+  Zolotarev cdfs both match F(0) + f(0) x to rounding.
 - Beyond |x| = 1e5 it is not reliable either: at 1e6 and 1e7 quad warns, and
   at 1e8 it returned 1.002 without a warning. So it refuses |x| > 1e5, and
   raises for any result outside [0, 1].
