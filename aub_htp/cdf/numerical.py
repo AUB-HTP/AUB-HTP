@@ -3,13 +3,16 @@ Alpha-stable cdf by numerical integration of the pdf wrapper.
 
 - F(x) = F(0) + int_0^x f(t) dt, with quad over the interpolated pdf from
   aub_htp.pdf.
-- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1, in any location and
-  scale (gamma, delta). Raises nothing for unsupported parameters.
-- In standard form (gamma = 1, delta = 0) F(0) is exact; otherwise it is
-  integrated from -inf as well.
+- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1 in standard form
+  (gamma = 1, delta = 0), where F(0) is exact. Raises nothing for
+  unsupported parameters.
+- gamma != 1 or delta != 0 gives wrong results: generate_alpha_stable_pdf
+  ignores gamma and delta, so the standard pdf is integrated, off by up to
+  0.22. Pass standardized x instead, as the wrapper in cdf.py does.
 - Accuracy is limited by the interpolated pdf rather than by quad. Against
-  the Zolotarev cdf, the error measured up to about 5e-5 for alpha != 1
-  (worst in the far tail for alpha < 1) and 3e-5 for alpha = 1.
+  the Gil-Pelaez reference, the error measured up to 1.4e-4 for alpha != 1
+  (worst in the tails near alpha = 1, e.g. alpha = 0.95, x = 5) and 4e-5
+  for alpha = 1.
 """
 
 import numpy as np
