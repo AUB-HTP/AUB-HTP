@@ -3,7 +3,8 @@ Unit tests for the Skorohod tail-series cdf.
 
 Covered here:
 - tail values against the Zolotarev cdf, for alpha < 1, alpha near 1,
-  alpha > 1 and alpha = 2, on both sides, up to |x| = 1e8
+  alpha > 1 and alpha = 2, on both sides, up to |x| = 1e8, and the same
+  points against the Gil-Pelaez reference up to |x| = 1e5
 - nan where the series is not accurate: near the origin, and on the empty
   side of a totally skewed alpha < 1 distribution
 - the reflection identity, and a non-decreasing result inside [0, 1]
@@ -14,6 +15,7 @@ Covered here:
 import numpy as np
 import pytest
 
+from cdf_reference import GIL_PELAEZ_MAX_ABS_X, gil_pelaez_cdf
 from aub_htp.cdf.skorohod import (
     generate_cdf,
     generate_cdf_one_point,
@@ -22,48 +24,61 @@ from aub_htp.cdf.skorohod import (
 from aub_htp.cdf.zolotarev import generate_cdf_one_point as zolotarev_cdf
 
 
-class TestSkorohodCdfValues:
-    """Where the series returns a value, it matches the Zolotarev cdf."""
+# Points where the series returns a value. The largest difference from both
+# the Zolotarev cdf and the Gil-Pelaez reference is 3e-11, at alpha = 0.8,
+# beta = 1, x = 2, so that error is the series' own; most are at rounding
+# level.
+VALUE_POINTS = [
+    # alpha < 1; the first is the docstring's own example
+    (0.3, -0.8, 0.05),
+    (0.3, 0.5, -0.0125),
+    (0.5, 0.0, 0.2),
+    (0.5, 1.0, 5.0),
+    (0.5, -1.0, -5.0),
+    (0.8, 0.5, 1.0),
+    (0.8, 1.0, 2.0),
+    (0.8, -0.8, -20.0),
+    # alpha near 1, where tan(pi alpha / 2) is large
+    (0.99, 0.0, 2.0),
+    (0.99, 0.5, 50.0),
+    (1.01, 0.0, -2.0),
+    (1.01, -0.8, 100.0),
+    # alpha > 1, where the series is only asymptotic
+    (1.3, 0.0, 5.0),
+    (1.3, -1.0, -10.0),
+    (1.5, 0.5, 10.0),
+    (1.5, 1.0, -100.0),
+    (1.8, 0.5, 10.0),
+    (1.8, -1.0, -1e3),
+    (1.95, 0.0, 10.0),
+    (2.0, 0.0, 20.0),
+    # far tail
+    (0.5, 0.5, 1e8),
+    (1.5, 0.0, -1e5),
+]
 
-    @pytest.mark.parametrize(
-        # Every point is one where the series returns a value. The largest
-        # difference from Zolotarev is 3e-11, at alpha = 0.8, beta = 1, x = 2;
-        # most are at rounding level.
-        "alpha,beta,x",
-        [
-            # alpha < 1; the first is the docstring's own example
-            (0.3, -0.8, 0.05),
-            (0.3, 0.5, -0.0125),
-            (0.5, 0.0, 0.2),
-            (0.5, 1.0, 5.0),
-            (0.5, -1.0, -5.0),
-            (0.8, 0.5, 1.0),
-            (0.8, 1.0, 2.0),
-            (0.8, -0.8, -20.0),
-            # alpha near 1, where tan(pi alpha / 2) is large
-            (0.99, 0.0, 2.0),
-            (0.99, 0.5, 50.0),
-            (1.01, 0.0, -2.0),
-            (1.01, -0.8, 100.0),
-            # alpha > 1, where the series is only asymptotic
-            (1.3, 0.0, 5.0),
-            (1.3, -1.0, -10.0),
-            (1.5, 0.5, 10.0),
-            (1.5, 1.0, -100.0),
-            (1.8, 0.5, 10.0),
-            (1.8, -1.0, -1e3),
-            (1.95, 0.0, 10.0),
-            (2.0, 0.0, 20.0),
-            # far tail
-            (0.5, 0.5, 1e8),
-            (1.5, 0.0, -1e5),
-        ],
-    )
+
+class TestSkorohodCdfValues:
+    """Where the series returns a value, it matches both references."""
+
+    @pytest.mark.parametrize("alpha,beta,x", VALUE_POINTS)
     def test_matches_zolotarev(self, alpha, beta, x):
         actual = generate_cdf_one_point(x, alpha, beta)
 
         assert np.isfinite(actual)
         assert actual == pytest.approx(zolotarev_cdf(x, alpha, beta), abs=1e-10)
+
+    @pytest.mark.parametrize(
+        # The Gil-Pelaez reference shares no code with either method. It
+        # covers |x| <= 1e5, so the point at x = 1e8 is left to Zolotarev.
+        "alpha,beta,x",
+        [point for point in VALUE_POINTS if abs(point[2]) <= GIL_PELAEZ_MAX_ABS_X],
+    )
+    def test_matches_gil_pelaez(self, alpha, beta, x):
+        actual = generate_cdf_one_point(x, alpha, beta)
+
+        assert np.isfinite(actual)
+        assert actual == pytest.approx(gil_pelaez_cdf(x, alpha, beta), abs=1e-10)
 
 
 class TestSkorohodCdfNan:
