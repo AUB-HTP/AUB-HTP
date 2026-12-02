@@ -18,9 +18,9 @@ exp(-itx) phi(t) = m(t) exp(i (psi(t) - x t)), with m(t) = exp(-t^alpha) and
 - Any IntegrationWarning raises instead of returning a value, so a test never
   compares against a bad reference.
 - Validated in gil_pelaez_reference_test.py against closed forms to 1e-13.
-  Against the Zolotarev cdf it agrees to 1e-12 on 1436 points with
-  0.3 <= alpha <= 2 and |x| up to 1e5; four further points at alpha = 0.3
-  raise instead. Below alpha = 0.3 it is not reliable, so it refuses it.
+  Against the Zolotarev cdf it agrees to 5e-12 on 1976 points with
+  0.3 <= alpha <= 2 and |x| up to 1e5, none of which raise (1e-13 for
+  alpha < 1). Below alpha = 0.3 it is not reliable, so it refuses it.
 - Its error is larger near the origin when alpha is close to 1 and
   |beta| = 1: 2.4e-11 at alpha = 1.05, x = 1e-6, where the Taylor and
   Zolotarev cdfs both match F(0) + f(0) x to rounding.
@@ -105,9 +105,22 @@ def _gil_pelaez_integral(x, alpha, beta):
         # Up to one period directly, then the Fourier mode for the rest, using
         # sin(psi - xt) = sin(psi) cos(xt) - cos(psi) sin(xt).
         head = min(1.0, 2 * np.pi / abs(x))
-        integrand = lambda t: m(t) * np.sin(psi(t) - x * t) / t if t > 0 else 0.0
-        head_value, _ = quad(integrand, 0.0, head,
-                             epsabs=GIL_PELAEZ_EPSABS, epsrel=0, limit=1000)
+        if alpha < 1:
+            # In t the integrand behaves like t^(alpha - 1) at 0, which at
+            # alpha = 0.3 is steep enough that quad's success depends on the
+            # platform. In u = t^alpha it tends to a constant instead.
+            def head_integrand(u):
+                if u == 0:
+                    return 0.0
+                t = u ** (1.0 / alpha)
+                return np.exp(-u) * np.sin(psi(t) - x * t) / (alpha * u)
+
+            head_value, _ = quad(head_integrand, 0.0, head ** alpha,
+                                 epsabs=GIL_PELAEZ_EPSABS, epsrel=0, limit=1000)
+        else:
+            integrand = lambda t: m(t) * np.sin(psi(t) - x * t) / t if t > 0 else 0.0
+            head_value, _ = quad(integrand, 0.0, head,
+                                 epsabs=GIL_PELAEZ_EPSABS, epsrel=0, limit=1000)
 
         with_cos = lambda t: m(t) * np.sin(psi(t)) / t
         with_sin = lambda t: m(t) * np.cos(psi(t)) / t
