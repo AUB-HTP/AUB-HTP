@@ -5,6 +5,8 @@ Covered here:
 - the value at the origin, F(0) = 1/2 - theta0/pi
 - agreement with SciPy away from the origin for alpha > 1, where the series
   converges for every x
+- agreement with the Gil-Pelaez reference for alpha < 1, where the series is
+  only asymptotic, and for alpha > 1 up to where cancellation sets in
 - the reflection identity used for x < 0
 - NotImplementedError at alpha = 1
 - nan where the series does not converge, or converges only through
@@ -16,6 +18,7 @@ import numpy as np
 import pytest
 from scipy.special import ndtr
 
+from cdf_reference import gil_pelaez_cdf
 from aub_htp.cdf.taylor import generate_cdf, generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
 
@@ -41,6 +44,54 @@ class TestTaylorCdfValues:
     )
     def test_scipy_values(self, alpha, beta, x, expected):
         assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(expected, abs=1e-12)
+
+    @pytest.mark.parametrize(
+        # alpha < 1: the series is only asymptotic, but where it returns a
+        # value it is accurate. How far out it does so grows with alpha: from
+        # about x = 1e-4 at alpha = 0.4 to past 0.1 at alpha = 0.7.
+        "alpha,beta,x",
+        [
+            (0.4, -1.0, 1e-3),
+            (0.4, 0.5, 1e-4),
+            (0.5, 0.0, 3e-3),
+            (0.5, 1.0, -1e-2),
+            (0.7, 1.0, 0.1),
+            (0.7, 0.5, -0.1),
+            (0.9, -1.0, 0.1),
+            (0.9, 0.0, -1e-6),
+            (0.99, 0.5, 0.1),
+            (0.99, 1.0, -1e-8),
+        ],
+    )
+    def test_matches_gil_pelaez_below_alpha_one(self, alpha, beta, x):
+        # Largest difference measured on these points: 2e-14.
+        actual = generate_cdf_one_point(x, alpha, beta)
+
+        assert np.isfinite(actual)
+        assert actual == pytest.approx(gil_pelaez_cdf(x, alpha, beta), abs=1e-11)
+
+    @pytest.mark.parametrize(
+        # alpha > 1, up to the larger |x| where cancellation sets in.
+        "alpha,beta,x",
+        [
+            (1.05, 0.5, -0.5),
+            (1.05, 1.0, 1.0),
+            (1.2, -1.0, 2.0),
+            (1.2, 0.0, -1e-3),
+            (1.5, 1.0, -2.0),
+            (1.5, -0.5, 3.0),
+            (1.8, 0.0, 5.0),
+            (1.8, -1.0, -3.0),
+            (1.95, 1.0, 4.0),
+            (1.95, -0.5, -1e-6),
+        ],
+    )
+    def test_matches_gil_pelaez_above_alpha_one(self, alpha, beta, x):
+        # Largest difference measured on these points: 3e-13.
+        actual = generate_cdf_one_point(x, alpha, beta)
+
+        assert np.isfinite(actual)
+        assert actual == pytest.approx(gil_pelaez_cdf(x, alpha, beta), abs=1e-11)
 
 
 class TestTaylorCdfStructure:
