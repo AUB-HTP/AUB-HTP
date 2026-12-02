@@ -1,0 +1,95 @@
+"""
+Independent reference for the alpha-stable cdf (S1, standard form), for tests.
+
+It inverts the characteristic function with the Gil-Pelaez formula
+
+    F(x) = 1/2 - (1/pi) int_0^inf Im[exp(-itx) phi(t)] / t dt,
+
+so it shares no code with the four cdf methods in aub_htp.cdf. Write
+exp(-itx) phi(t) = m(t) exp(i (psi(t) - x t)), with m(t) = exp(-t^alpha) and
+
+    psi(t) = beta tan(pi alpha / 2) t^alpha      alpha != 1
+    psi(t) = -(2/pi) beta t log t                alpha = 1
+
+- Where exp(-itx) completes few periods before m(t) has decayed, the integral
+  is taken directly in u = t^alpha, where the integrand decays like exp(-u).
+- Otherwise the tail is taken with quad's Fourier mode (QAWF), which is built
+  for oscillating integrals but is inaccurate at low frequency.
+- Any IntegrationWarning raises instead of returning a value, so a test never
+  compares against a bad reference.
+- Validated in gil_pelaez_reference_test.py against closed forms to 1e-13.
+  Against the Zolotarev cdf it agrees to 1e-12 on 1436 points with
+  0.3 <= alpha <= 2 and |x| up to 1e5; four further points at alpha = 0.3
+  raise instead. Below alpha = 0.3 it is not reliable, so it refuses it.
+"""
+
+import warnings
+
+import numpy as np
+from scipy.integrate import IntegrationWarning, quad
+
+GIL_PELAEZ_MIN_ALPHA = 0.3
+GIL_PELAEZ_EPSABS = 1e-12
+
+# m(t) = exp(-t^alpha) is below exp(-40) beyond t = 40^(1/alpha).
+DECAY_EXPONENT = 40.0
+
+# Up to this many periods of exp(-itx) over that range, integrate directly.
+MAX_DIRECT_PERIODS = 100
+
+
+def gil_pelaez_cdf(x, alpha, beta):
+    """
+    F(x; alpha, beta) in S1 standard form, by Gil-Pelaez inversion.
+    Raises ValueError for alpha < 0.3, and IntegrationWarning (as an error)
+    if quad cannot reach its tolerance.
+    """
+    if alpha < GIL_PELAEZ_MIN_ALPHA:
+        raise ValueError(
+            f"Gil-Pelaez reference is not reliable for alpha < {GIL_PELAEZ_MIN_ALPHA}"
+        )
+
+    if alpha == 1:
+        c = 2.0 / np.pi * beta
+        psi = lambda t: -c * t * np.log(t)
+    else:
+        k = beta * np.tan(np.pi * alpha / 2)
+        psi = lambda t: k * t ** alpha
+
+    m = lambda t: np.exp(-t ** alpha)
+
+    support = DECAY_EXPONENT ** (1.0 / alpha)
+    periods = abs(x) * support / (2 * np.pi)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", IntegrationWarning)
+
+        if periods <= MAX_DIRECT_PERIODS:
+            def integrand_in_u(u):
+                if u == 0:
+                    return 0.0
+                t = u ** (1.0 / alpha)
+                return np.exp(-u) * np.sin(psi(t) - x * t) / (alpha * u)
+
+            # The break at u = 1 separates the integrable singularity at 0,
+            # which quad otherwise mistakes for divergence.
+            value, _ = quad(integrand_in_u, 0.0, DECAY_EXPONENT, points=[1.0],
+                            epsabs=GIL_PELAEZ_EPSABS, epsrel=0, limit=1000)
+            return 0.5 - value / np.pi
+
+        # Up to one period directly, then the Fourier mode for the rest, using
+        # sin(psi - xt) = sin(psi) cos(xt) - cos(psi) sin(xt).
+        head = min(1.0, 2 * np.pi / abs(x))
+        integrand = lambda t: m(t) * np.sin(psi(t) - x * t) / t if t > 0 else 0.0
+        head_value, _ = quad(integrand, 0.0, head,
+                             epsabs=GIL_PELAEZ_EPSABS, epsrel=0, limit=1000)
+
+        with_cos = lambda t: m(t) * np.sin(psi(t)) / t
+        with_sin = lambda t: m(t) * np.cos(psi(t)) / t
+        cos_part, _ = quad(with_cos, head, np.inf, weight="cos", wvar=abs(x),
+                           epsabs=GIL_PELAEZ_EPSABS, limlst=200, limit=1000)
+        sin_part, _ = quad(with_sin, head, np.inf, weight="sin", wvar=abs(x),
+                           epsabs=GIL_PELAEZ_EPSABS, limlst=200, limit=1000)
+        tail_value = cos_part - np.sign(x) * sin_part
+
+    return 0.5 - (head_value + tail_value) / np.pi
