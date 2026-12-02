@@ -21,6 +21,9 @@ exp(-itx) phi(t) = m(t) exp(i (psi(t) - x t)), with m(t) = exp(-t^alpha) and
   Against the Zolotarev cdf it agrees to 1e-12 on 1436 points with
   0.3 <= alpha <= 2 and |x| up to 1e5; four further points at alpha = 0.3
   raise instead. Below alpha = 0.3 it is not reliable, so it refuses it.
+- Beyond |x| = 1e5 it is not reliable either: at 1e6 and 1e7 quad warns, and
+  at 1e8 it returned 1.002 without a warning. So it refuses |x| > 1e5, and
+  raises for any result outside [0, 1].
 """
 
 import warnings
@@ -29,6 +32,7 @@ import numpy as np
 from scipy.integrate import IntegrationWarning, quad
 
 GIL_PELAEZ_MIN_ALPHA = 0.3
+GIL_PELAEZ_MAX_ABS_X = 1e5
 GIL_PELAEZ_EPSABS = 1e-12
 
 # m(t) = exp(-t^alpha) is below exp(-40) beyond t = 40^(1/alpha).
@@ -41,14 +45,32 @@ MAX_DIRECT_PERIODS = 100
 def gil_pelaez_cdf(x, alpha, beta):
     """
     F(x; alpha, beta) in S1 standard form, by Gil-Pelaez inversion.
-    Raises ValueError for alpha < 0.3, and IntegrationWarning (as an error)
-    if quad cannot reach its tolerance.
+    - Raises ValueError for alpha < 0.3 or |x| > 1e5, outside the validated
+      range.
+    - Raises IntegrationWarning (as an error) if quad cannot reach its
+      tolerance, and ArithmeticError for a result outside [0, 1].
     """
     if alpha < GIL_PELAEZ_MIN_ALPHA:
         raise ValueError(
             f"Gil-Pelaez reference is not reliable for alpha < {GIL_PELAEZ_MIN_ALPHA}"
         )
+    if abs(x) > GIL_PELAEZ_MAX_ABS_X:
+        raise ValueError(
+            f"Gil-Pelaez reference is not reliable for |x| > {GIL_PELAEZ_MAX_ABS_X:g}"
+        )
 
+    value = _gil_pelaez_integral(x, alpha, beta)
+
+    # Rounding can leave a value just outside [0, 1]; anything further out
+    # means the integration failed.
+    if not (-1e-12 <= value <= 1 + 1e-12):
+        raise ArithmeticError(f"Gil-Pelaez reference returned {value}, outside [0, 1]")
+
+    return value
+
+
+def _gil_pelaez_integral(x, alpha, beta):
+    """The inversion integral itself, without the range checks."""
     if alpha == 1:
         c = 2.0 / np.pi * beta
         psi = lambda t: -c * t * np.log(t)

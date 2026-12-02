@@ -7,8 +7,8 @@ is checked here against closed forms alone:
 - alpha = 1, beta = 0: Cauchy
 - alpha = 1/2, beta = +-1: Levy
 - x = 0: F(0) = 1/2 - theta0/pi, for alpha != 1
-Covered as well: it refuses alpha < 0.3, and an integration warning raises
-instead of returning a value.
+Covered as well: it refuses alpha < 0.3 and |x| > 1e5, and an integration
+warning or a result outside [0, 1] raises instead of returning a value.
 """
 
 import warnings
@@ -64,6 +64,20 @@ class TestGilPelaezGuards:
     def test_refuses_small_alpha(self):
         with pytest.raises(ValueError):
             gil_pelaez_cdf(1.0, 0.2, 0.0)
+
+    @pytest.mark.parametrize("x", [-1e6, 1e8])
+    def test_refuses_large_x(self, x):
+        # At x = 1e8 the integral returned 1.002 without any warning.
+        with pytest.raises(ValueError):
+            gil_pelaez_cdf(x, 1.5, 0.0)
+
+    def test_result_outside_unit_interval_raises(self, monkeypatch):
+        monkeypatch.setattr(
+            cdf_reference, "_gil_pelaez_integral", lambda x, alpha, beta: 1.002
+        )
+
+        with pytest.raises(ArithmeticError):
+            gil_pelaez_cdf(1.0, 1.5, 0.0)
 
     def test_integration_warning_raises(self, monkeypatch):
         def warning_quad(*args, **kwargs):
