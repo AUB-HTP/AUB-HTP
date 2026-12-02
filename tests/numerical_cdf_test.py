@@ -7,12 +7,16 @@ Covered here:
 - the mass left of the origin, which has the closed form F(0) = 1/2 - theta0/pi
   for alpha != 1, and comes from the Zolotarev integral for alpha = 1
 - the Cauchy closed form, which checks the alpha = 1 path end to end
+- values against the Gil-Pelaez reference, in the body, at alpha = 1 and in
+  the tails
+- the reflection identity, and one-sided support for totally skewed alpha < 1
 - scalar input and array shape in the vectorized wrapper
 """
 
 import pytest
 import numpy as np
 
+from cdf_reference import gil_pelaez_cdf
 from aub_htp.cdf.numerical import generate_cdf, generate_cdf_one_point
 from aub_htp.pdf.zolotarev import theta0_stable
 
@@ -60,6 +64,65 @@ class TestNumericalCdfAlphaOne:
         """
         expected = 0.5 + np.arctan(x) / np.pi
         assert generate_cdf_one_point(x, 1.0, 0.0) == pytest.approx(expected, abs=5e-5)
+
+
+class TestNumericalCdfValues:
+    """
+    Against the Gil-Pelaez reference, which shares no code with this method.
+    Accuracy is set by the interpolated pdf, and is worst in the tails and
+    near alpha = 1.
+    """
+
+    @pytest.mark.parametrize(
+        # Tolerances are 2-4 times the largest error measured in each group:
+        # 2.4e-5 within |x| <= 1, 2.0e-5 at alpha = 1, and 1.4e-4 in the tails
+        # (at alpha = 0.95, beta = 0.5, x = 5).
+        "alpha,beta,x,tolerance",
+        [
+            # body
+            (0.3, 0.0, 1.0, 5e-5),
+            (0.5, -0.5, -0.1, 5e-5),
+            (0.8, 0.0, -1.0, 5e-5),
+            (1.3, 0.0, 0.1, 5e-5),
+            (1.8, -0.5, 1.0, 5e-5),
+            # alpha = 1, beta != 0
+            (1.0, 0.5, 1.0, 5e-5),
+            (1.0, -0.5, -5.0, 5e-5),
+            (1.0, 1.0, 2.0, 5e-5),
+            # tails, and alpha near 1
+            (0.3, 0.5, -5.0, 3e-4),
+            (0.5, 1.0, 2.0, 3e-4),
+            (0.8, -1.0, -50.0, 3e-4),
+            (0.95, 0.5, 5.0, 3e-4),
+            (1.05, 0.5, -50.0, 3e-4),
+            (1.5, 1.0, -5.0, 3e-4),
+            (2.0, 0.0, 3.0, 3e-4),
+        ],
+    )
+    def test_matches_gil_pelaez(self, alpha, beta, x, tolerance):
+        expected = gil_pelaez_cdf(x, alpha, beta)
+        assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(expected, abs=tolerance)
+
+
+class TestNumericalCdfStructure:
+    """Reflection and one-sided support."""
+
+    @pytest.mark.parametrize(
+        "alpha,beta,x", [(0.5, 0.5, 1.0), (0.8, -0.5, 5.0), (1.0, 0.5, 1.0), (1.8, 1.0, 0.5)]
+    )
+    def test_reflection(self, alpha, beta, x):
+        # The method does not use the identity, so it checks the pdf and F(0).
+        left = generate_cdf_one_point(-x, alpha, beta)
+        right = generate_cdf_one_point(x, alpha, -beta)
+        assert left == pytest.approx(1.0 - right, abs=1e-12)
+
+    @pytest.mark.parametrize(
+        # A totally skewed alpha < 1 distribution has no mass on one side.
+        "alpha,beta,x,expected",
+        [(0.5, 1.0, -1.0, 0.0), (0.3, 1.0, -0.5, 0.0), (0.8, -1.0, 2.0, 1.0)],
+    )
+    def test_one_sided_support(self, alpha, beta, x, expected):
+        assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(expected, abs=1e-12)
 
 
 class TestNumericalCdfInterface:
