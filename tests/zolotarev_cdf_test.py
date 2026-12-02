@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from scipy.special import gamma, gammaln, ndtr
 
+from cdf_reference import gil_pelaez_cdf
 from aub_htp.cdf import zolotarev
 from aub_htp.cdf.taylor import taylor_cdf_near_zero
 from aub_htp.cdf.zolotarev import generate_cdf, generate_cdf_one_point
@@ -220,6 +221,68 @@ def test_integral_matches_series_below_switch(monkeypatch, alpha, beta, x):
     series = taylor_cdf_near_zero(x, alpha, theta0_stable(alpha, beta))
 
     assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(series, abs=1e-13)
+
+
+# Every (alpha, beta, x) on this grid except Cauchy, which this method does
+# not implement.
+GIL_PELAEZ_GRID = [
+    (alpha, beta, x)
+    for alpha in [0.4, 0.5, 0.8, 0.99, 1.0, 1.01, 1.3, 1.5, 1.9, 2.0]
+    for beta in [-1.0, -0.5, 0.0, 0.5, 1.0]
+    for x in [-20.0, -2.0, -0.3, 1e-3, 0.5, 5.0, 20.0]
+    if not (alpha == 1 and beta == 0)
+]
+
+
+@pytest.mark.parametrize("alpha,beta,x", GIL_PELAEZ_GRID)
+def test_matches_gil_pelaez(alpha, beta, x):
+    # The Gil-Pelaez reference shares no code with this method, and unlike
+    # levy_stable.cdf it is reliable at alpha = 0.99 and 1.01, near the origin
+    # and for alpha = 1 with every beta. Largest difference measured: 5e-13.
+    expected = gil_pelaez_cdf(x, alpha, beta)
+    assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(expected, abs=1e-11)
+
+
+@pytest.mark.parametrize("beta", [-0.01, 1e-3, -1e-4])
+@pytest.mark.parametrize("x", [-3.0, 0.0, 1.0])
+def test_alpha_one_small_beta_matches_gil_pelaez(beta, x):
+    # levy_stable.cdf is wrong here, for |beta| below about 1e-3.
+    expected = gil_pelaez_cdf(x, 1.0, beta)
+    assert generate_cdf_one_point(x, 1.0, beta) == pytest.approx(expected, abs=1e-11)
+
+
+@pytest.mark.parametrize("x", [-8.0, -3.0, -0.5, 1.0, 4.0, 8.0])
+def test_gaussian_away_from_zero(x):
+    # S1(alpha=2, scale=1) is Normal(0, variance=2).
+    expected = ndtr(x / np.sqrt(2))
+    assert generate_cdf_one_point(x, 2.0, 0.0) == pytest.approx(expected, abs=1e-13)
+
+
+@pytest.mark.parametrize("alpha", [0.5, 0.8, 0.95])
+@pytest.mark.parametrize("beta", [-0.5, 0.9])
+@pytest.mark.parametrize("x", [1e-8, -1e-8])
+def test_near_zero_below_alpha_one(alpha, beta, x):
+    # For alpha < 1 there is no series fallback near the origin, so check the
+    # integral against F(0) + f(0) x, which is exact to O(x^2) here.
+    theta0 = theta0_stable(alpha, beta)
+    pdf_at_zero = (
+        gamma(1 + 1 / alpha)
+        * np.cos(alpha * theta0) ** (1 / alpha)
+        * np.cos(theta0)
+        / np.pi
+    )
+    expected = 0.5 - theta0 / np.pi + pdf_at_zero * x
+
+    assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(expected, abs=1e-13)
+
+
+@pytest.mark.parametrize("alpha,beta,x", [(0.99, -0.5, 1e8), (1.01, 0.0, 1e8)])
+def test_far_tail_matches_leading_term(alpha, beta, x):
+    # Two of NAN_CASES lie beyond the Gil-Pelaez range. There the tail is
+    # P(X > x) = C (1 + beta) x^-alpha with C = Gamma(alpha) sin(pi alpha/2)/pi,
+    # up to a relative correction of order x^-alpha.
+    tail = gamma(alpha) * np.sin(np.pi * alpha / 2) / np.pi * (1 + beta) * x ** -alpha
+    assert generate_cdf_one_point(x, alpha, beta) == pytest.approx(1 - tail, abs=1e-14)
 
 
 def test_scalar_input_and_shape():
