@@ -1,8 +1,23 @@
+"""
+Zolotarev integral form of the alpha-stable cdf (S1, standard form).
+
+- Equations (4.5.2) alpha < 1, (4.5.3) alpha > 1 and (4.5.4) alpha = 1 of
+  Zolotarev, Chapter 4.5: a single integral over theta of exp(-g(theta)).
+- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1 except the Cauchy case.
+- For alpha > 1 and 0 < x < TAYLOR_MAX_X it uses the Taylor series at the
+  origin instead, where the integral loses F(x) - F(0) to quad's tolerance.
+- Raises NotImplementedError for alpha = 1, beta = 0 (Cauchy).
+- Integral tolerances: epsabs 1e-14, epsrel 1e-12, limit 200 for every
+  alpha, with breakpoints where the integrand falls from 1 to 0. (At
+  alpha = 1 epsabs used to be 1e-8, which left errors up to 1.6e-10.)
+"""
+
 import numpy as np
 from scipy.integrate import quad
 from scipy.optimize import brentq
 
 from aub_htp.pdf.zolotarev import theta0_stable
+from aub_htp.cdf.taylor import TAYLOR_MAX_X, taylor_cdf_near_zero
 
 def calculate_log_V(alpha, theta0):
     """
@@ -88,7 +103,9 @@ def generate_cdf_one_point(x, alpha, beta):
                 -np.pi / 2,
                 np.pi / 2,
                 points=transition_points(log_g, -np.pi / 2, np.pi / 2),   # BREAKPOINTS
-                epsabs=1e-8
+                epsabs=1e-14,
+                epsrel=1e-12,
+                limit=200
             )
 
         return value / np.pi
@@ -100,8 +117,15 @@ def generate_cdf_one_point(x, alpha, beta):
         return 1.0 - generate_cdf_one_point(-x, alpha, -beta)
 
     theta0 = theta0_stable(alpha, beta)
+    cdf_at_zero = 0.5 - theta0 / np.pi
     if x == 0:
-            return 0.5 - theta0 / np.pi
+        return cdf_at_zero
+
+    if alpha > 1 and x < TAYLOR_MAX_X:
+        value = taylor_cdf_near_zero(x, alpha, theta0)
+        if value is not None:
+            return value
+
     log_V = calculate_log_V(alpha, theta0)
 
     exponent = alpha / (alpha - 1)
@@ -116,20 +140,23 @@ def generate_cdf_one_point(x, alpha, beta):
             -theta0,
             np.pi / 2,
             points=transition_points(log_g, -theta0, np.pi / 2),    # BREAKPOINTS
-            epsabs=1e-8
+            epsabs=1e-14,
+            epsrel=1e-12,
+            limit=200
         )
 
     if alpha < 1:
-        return 0.5 - theta0 / np.pi + value / np.pi
+        return cdf_at_zero + value / np.pi
     else:
         return 1 - value / np.pi
 
 
 def generate_cdf(X, alpha, beta):
     """
-    Vectorized wrapper.
+    Vectorized wrapper. Accepts a scalar or an array, and returns an array of
+    the same shape (a scalar becomes shape (1,)).
     """
-    X = np.asarray(X, dtype=float)
+    X = np.atleast_1d(np.asarray(X, dtype=float))
     return np.array(
-        [generate_cdf_one_point(x, alpha, beta) for x in X]
-    )
+        [generate_cdf_one_point(x, alpha, beta) for x in X.ravel()]
+    ).reshape(X.shape)

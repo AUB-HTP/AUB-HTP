@@ -5,8 +5,9 @@ from functools import lru_cache
 
 from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
-from .numericalIntegrationOfWrapperPDF import generate_cdf as generate_cdf_numerical
+from .numerical import generate_cdf as generate_cdf_numerical
 from .skorohod import generate_cdf as generate_cdf_skorohod
+from .taylor import generate_cdf as generate_cdf_taylor
 
 
 @lru_cache(maxsize=None)
@@ -40,7 +41,10 @@ def generate_switching_intervals(alpha, beta):
     """
     Intervals over x >= 0 and the method chosen for each, per (alpha,beta).
     - Upper bounds and method codes are read from interpolators, as in the pdf.
-    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series.
+    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series,
+      3 Taylor series at the origin. The table selects only 0, 2 and 3; a
+      code 1 interval would be evaluated with Zolotarev, see
+      generate_cdf_positive_side.
     - A code of -1 marks an unused slot, so the walk stops there.
     - The first interval opens at -inf so that x = 0 falls inside it.
     Returns a list of (lower_bound, upper_bound, method) tuples.
@@ -67,11 +71,17 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     """
     Piecewise cdf on x >= 0.
     - Each tabulated interval is evaluated by the method selected for it:
-      • Zolotarev integral form near the centre
-      • numerical integration of the pdf wrapper through the body
-      • Skorohod tail series in the tail
+      • Zolotarev integral form in the body (code 0)
+      • Skorohod tail series in the tail (code 2)
+      • Taylor series at the origin, where the table selects it (code 3)
+    - The table does not select numerical integration (code 1). That method
+      integrates the interpolated pdf, which near alpha = 1 is off by up to
+      ~1, and it is the least accurate and the slowest method elsewhere. A
+      code 1 interval would be evaluated with Zolotarev.
     - Any point its method could not produce is refilled from the others, so
-      the result never contains nan.
+      the result never contains nan. Numerical integration is only the last
+      resort there: Zolotarev does not implement Cauchy, and the Skorohod
+      series gives nan at x = 0, where the numerical method's F(0) is exact.
     - Optionally clip into [0,1] and force the result to be non-decreasing.
       Repair happens here, not on the assembled two-sided curve: a cumulative
       maximum applied there would sweep in opposite directions relative to the
@@ -85,18 +95,26 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
         if not np.any(mask):
             continue
 
-        if method == 0:
-            cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
-        elif method == 1:
-            cdf[mask] = generate_cdf_numerical(X[mask], alpha, beta)
-        elif method == 2:
-            cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+        # A method raises NotImplementedError for parameters it does not
+        # support; those points stay nan and are refilled below.
+        try:
+            if method in (0, 1):
+                cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
+            elif method == 2:
+                cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+            elif method == 3:
+                cdf[mask] = generate_cdf_taylor(X[mask], alpha, beta)
+        except NotImplementedError:
+            continue
 
-    # Refill, most broadly applicable method first. Zolotarev raises for
-    # alpha = 1, beta = 0, so each attempt is guarded.
-    for generate_cdf_method in (generate_cdf_numerical,
-                                generate_cdf_zolotarev,
-                                generate_cdf_skorohod):
+    # Refill, most accurate method first.
+    # - A method that does not support (alpha, beta) raises NotImplementedError
+    #   and is skipped.
+    # - A method that cannot be accurate at a point returns nan there, and the
+    #   next method is tried for it.
+    for generate_cdf_method in (generate_cdf_zolotarev,
+                                generate_cdf_skorohod,
+                                generate_cdf_numerical):
         mask_missing = ~np.isfinite(cdf)
 
         if not np.any(mask_missing):
@@ -104,7 +122,7 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
 
         try:
             values = generate_cdf_method(X[mask_missing], alpha, beta)
-        except Exception:
+        except NotImplementedError:
             continue
 
         cdf[mask_missing] = np.where(np.isfinite(values), values, cdf[mask_missing])
@@ -131,10 +149,10 @@ def alpha_stable_cdf_core(X, alpha, beta, clip=True, enforce_monotone=True):
       beta = 0.
     """
     if not (0 < alpha <= 2):
-        raise Exception("Invalid alpha value")
+        raise ValueError(f"alpha must satisfy 0 < alpha <= 2, got {alpha}")
 
     if not (-1 <= beta <= 1):
-        raise Exception("Invalid beta value")
+        raise ValueError(f"beta must satisfy -1 <= beta <= 1, got {beta}")
 
     cdf = np.zeros_like(X)
 
@@ -187,9 +205,10 @@ def generate_alpha_stable_cdf(X, alpha, beta, gamma=1.0, delta=0.0,
 def describe_intervals(alpha, beta):
     """
     Readable map of which method covers which interval on x >= 0.
-    - Method codes are decoded here, for diagnostics only.
+    - Method codes are decoded here, for diagnostics only, to the method that
+      actually evaluates the interval: code 1 is evaluated with Zolotarev.
     """
-    names = {0: "zolotarev", 1: "numerical", 2: "skorohod"}
+    names = {0: "zolotarev", 1: "zolotarev", 2: "skorohod", 3: "taylor"}
 
     return "  ".join(
         f"({max(lower_bound, 0.0):+.4g},{upper_bound:+.4g}]->{names[method]}"

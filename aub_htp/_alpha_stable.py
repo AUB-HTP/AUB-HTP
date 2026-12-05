@@ -76,11 +76,11 @@ class alpha_stable_gen(rv_continuous):
 
         pdf: np.ndarray
         if np.all(alpha == alpha[0]) and np.all(beta == beta[0]):
-            pdf = generate_alpha_stable_pdf(x, alpha[0], beta[0], 1, 0)
+            pdf = generate_alpha_stable_pdf(x, alpha[0], beta[0])
             
         else:
             pdf = np.array([
-                generate_alpha_stable_pdf(xi, ai, bi, 1, 0)
+                generate_alpha_stable_pdf(xi, ai, bi)
                 for xi, ai, bi in zip(x, alpha, beta)
             ])
 
