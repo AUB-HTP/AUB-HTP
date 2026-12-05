@@ -1,12 +1,14 @@
 """
 Unit tests for the hybrid alpha-stable CDF wrapper.
 
-The wrapper dispatches each x to whichever of three methods the offline
-method-selection search found most accurate for that (alpha, beta, x):
+The wrapper dispatches each x by a switching table built by an offline
+method-selection search for each (alpha, beta, x):
 
-- 'Z' Zolotarev closed form
-- 'I' numerical integration of the pdf wrapper
-- 'S' Skorohod tail series with optimal truncation
+- 'Z' Zolotarev integral form
+- 'S' Skorohod tail series with optimal truncation, in the tail
+- 'I' numerical integration of the pdf wrapper: the table still selects it,
+  but those intervals are evaluated with Zolotarev, and it is only the last
+  resort when refilling (see generate_cdf_positive_side)
 
 Covered here:
 - dimension handling (scalar, 1D, list, empty)
@@ -24,6 +26,7 @@ import pytest
 import numpy as np
 from scipy.stats import levy_stable
 
+from cdf_reference import gil_pelaez_cdf
 from aub_htp import alpha_stable
 from aub_htp.cdf import generate_alpha_stable_cdf
 from aub_htp.cdf.cdf import describe_intervals, generate_switching_intervals
@@ -44,10 +47,11 @@ CONFIGURATIONS = [
     (1.80, 0.80),
 ]
 
-# Worst observed disagreement with scipy over these configurations is 6.8e-5,
-# in the numerically-integrated body for alpha < 1; the median is machine
-# precision. 2e-4 leaves headroom without making the check vacuous.
-SCIPY_TOLERANCE = 2e-4
+# Worst observed disagreement with scipy in the tests below is 4.6e-6, at
+# alpha = 1.8, beta = 0.8, x = -100. That error is scipy's own: the Gil-Pelaez
+# reference agrees with this cdf there to 3e-16. Everywhere else the two agree
+# to 3e-15.
+SCIPY_TOLERANCE = 1e-5
 
 
 class TestCdfDimensions:
@@ -272,24 +276,10 @@ class TestSwitchingTable:
         assert "->" in describe_intervals(1.5, 0.0)
 
 
-# The switching table predates the Zolotarev fixes. For these alpha < 1 cases
-# it hands over from the numerical method to the Skorohod series at a point
-# where the numerical method is off by up to ~1e-6, so the cdf jumps there.
-STALE_SWITCHING_TABLE = pytest.mark.xfail(
-    strict=True,
-    reason="switching table predates the Zolotarev fixes; the numerical method "
-           "is off by up to ~1e-6 at the numerical -> Skorohod switch; fixed by "
-           "regenerating it",
-)
-STALE_SWITCHING_TABLE_CASES = {
-    (0.35, -0.80), (0.50, 0.50), (0.80, -0.50), (0.70, 0.50), (0.50, 0.90),
-}
-CONTINUITY_CASES = [
-    pytest.param(alpha, beta, marks=STALE_SWITCHING_TABLE)
-    if (alpha, beta) in STALE_SWITCHING_TABLE_CASES
-    else (alpha, beta)
-    for alpha, beta in CONFIGURATIONS + [(0.70, 0.50), (0.50, 0.90)]
-]
+# (0.70, 0.50) and (0.50, 0.90) are added because the cdf used to jump at
+# their switching boundaries, where the numerical method handed over to the
+# Skorohod series while off by up to ~1e-6.
+CONTINUITY_CASES = CONFIGURATIONS + [(0.70, 0.50), (0.50, 0.90)]
 
 
 class TestCdfContinuity:
@@ -317,11 +307,6 @@ class TestCdfContinuity:
 class TestCdfAlphaOne:
     """alpha = 1 has its own Zolotarev formula and was missing from CONFIGURATIONS."""
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason="switching table predates the Zolotarev fixes and routes alpha = 1 "
-               "to the numerical method (off by up to 3e-5); fixed by regenerating it",
-    )
     @pytest.mark.parametrize(
         # Fixed Zolotarev and levy_stable.cdf agree on these to 5e-16.
         "beta,x,expected",
@@ -334,6 +319,34 @@ class TestCdfAlphaOne:
     )
     def test_values(self, beta, x, expected):
         assert generate_alpha_stable_cdf(x, 1.0, beta) == pytest.approx(expected, abs=1e-10)
+
+
+class TestCdfNearAlphaOne:
+    """
+    Close to alpha = 1 the switching table selects numerical integration over
+    a wide body, out to x = 116 at alpha = 0.999, where the interpolated pdf is
+    badly wrong. Evaluated that way the cdf was off by up to 0.99; those
+    intervals now use Zolotarev.
+    """
+
+    def test_reported_example(self):
+        # Reported on the PR: this returned 1.0 after clipping. Zolotarev,
+        # which main fell back to here, gives 0.99950106...; the Gil-Pelaez
+        # reference cannot evaluate alpha = 0.999 with beta != 0.
+        assert generate_alpha_stable_cdf(1.0, 0.999, -0.5) == pytest.approx(
+            0.9995010610641754, abs=1e-12
+        )
+
+    @pytest.mark.parametrize("alpha", [0.97, 0.98, 0.99, 0.995, 1.005, 1.01, 1.03])
+    @pytest.mark.parametrize("beta", [-1.0, -0.5, 0.1, 0.5, 1.0])
+    def test_matches_gil_pelaez(self, alpha, beta):
+        # Largest difference measured on this grid: 4e-14.
+        x = np.array([-10.0, -1.0, 0.3, 1.0, 10.0])
+        expected = [gil_pelaez_cdf(value, alpha, beta) for value in x]
+
+        np.testing.assert_allclose(
+            generate_alpha_stable_cdf(x, alpha, beta), expected, rtol=0, atol=1e-11
+        )
 
 
 class TestCdfParameterValidation:
