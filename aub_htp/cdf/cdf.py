@@ -7,6 +7,7 @@ from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
 from .numerical import generate_cdf as generate_cdf_numerical
 from .skorohod import generate_cdf as generate_cdf_skorohod
+from .taylor import generate_cdf as generate_cdf_taylor
 
 
 @lru_cache(maxsize=None)
@@ -40,8 +41,10 @@ def generate_switching_intervals(alpha, beta):
     """
     Intervals over x >= 0 and the method chosen for each, per (alpha,beta).
     - Upper bounds and method codes are read from interpolators, as in the pdf.
-    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series.
-      Code 1 is evaluated with Zolotarev; see generate_cdf_positive_side.
+    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series,
+      3 Taylor series at the origin. The table selects only 0, 2 and 3; a
+      code 1 interval would be evaluated with Zolotarev, see
+      generate_cdf_positive_side.
     - A code of -1 marks an unused slot, so the walk stops there.
     - The first interval opens at -inf so that x = 0 falls inside it.
     Returns a list of (lower_bound, upper_bound, method) tuples.
@@ -68,13 +71,13 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     """
     Piecewise cdf on x >= 0.
     - Each tabulated interval is evaluated by the method selected for it:
-      • Skorohod tail series where the table selects it (code 2), in the tail
-      • Zolotarev integral form everywhere else (codes 0 and 1)
-    - The table predates the Zolotarev fixes and still selects numerical
-      integration (code 1) for much of the body. That method integrates the
-      interpolated pdf, which near alpha = 1 is off by up to ~1, and it is the
-      least accurate and the slowest method elsewhere, so those intervals use
-      Zolotarev instead, which is accurate for every alpha and beta.
+      • Zolotarev integral form in the body (code 0)
+      • Skorohod tail series in the tail (code 2)
+      • Taylor series at the origin, where the table selects it (code 3)
+    - The table does not select numerical integration (code 1). That method
+      integrates the interpolated pdf, which near alpha = 1 is off by up to
+      ~1, and it is the least accurate and the slowest method elsewhere. A
+      code 1 interval would be evaluated with Zolotarev.
     - Any point its method could not produce is refilled from the others, so
       the result never contains nan. Numerical integration is only the last
       resort there: Zolotarev does not implement Cauchy, and the Skorohod
@@ -99,6 +102,8 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
                 cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
             elif method == 2:
                 cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+            elif method == 3:
+                cdf[mask] = generate_cdf_taylor(X[mask], alpha, beta)
         except NotImplementedError:
             continue
 
@@ -203,7 +208,7 @@ def describe_intervals(alpha, beta):
     - Method codes are decoded here, for diagnostics only, to the method that
       actually evaluates the interval: code 1 is evaluated with Zolotarev.
     """
-    names = {0: "zolotarev", 1: "zolotarev", 2: "skorohod"}
+    names = {0: "zolotarev", 1: "zolotarev", 2: "skorohod", 3: "taylor"}
 
     return "  ".join(
         f"({max(lower_bound, 0.0):+.4g},{upper_bound:+.4g}]->{names[method]}"

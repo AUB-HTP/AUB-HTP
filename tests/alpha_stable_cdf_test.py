@@ -4,11 +4,11 @@ Unit tests for the hybrid alpha-stable CDF wrapper.
 The wrapper dispatches each x by a switching table built by an offline
 method-selection search for each (alpha, beta, x):
 
-- 'Z' Zolotarev integral form
+- 'Z' Zolotarev integral form, in the body
 - 'S' Skorohod tail series with optimal truncation, in the tail
-- 'I' numerical integration of the pdf wrapper: the table still selects it,
-  but those intervals are evaluated with Zolotarev, and it is only the last
-  resort when refilling (see generate_cdf_positive_side)
+- 'T' Taylor series at the origin, where it is selected
+- 'I' numerical integration of the pdf wrapper is not selected; it is only
+  the last resort when refilling (see generate_cdf_positive_side)
 
 Covered here:
 - dimension handling (scalar, 1D, list, empty)
@@ -262,9 +262,9 @@ class TestSwitchingTable:
 
     @pytest.mark.parametrize("alpha,beta", CONFIGURATIONS)
     def test_methods_are_known(self, alpha, beta):
-        """Every interval names one of the three implemented methods."""
+        """Every interval names Zolotarev, Skorohod or Taylor; never numerical integration."""
         for _, _, method in generate_switching_intervals(alpha, beta):
-            assert method in (0, 1, 2)
+            assert method in (0, 2, 3)
 
     def test_tail_interval_uses_series(self):
         """The unbounded interval is always the asymptotic tail series."""
@@ -323,10 +323,10 @@ class TestCdfAlphaOne:
 
 class TestCdfNearAlphaOne:
     """
-    Close to alpha = 1 the switching table selects numerical integration over
-    a wide body, out to x = 116 at alpha = 0.999, where the interpolated pdf is
-    badly wrong. Evaluated that way the cdf was off by up to 0.99; those
-    intervals now use Zolotarev.
+    Close to alpha = 1 the previous switching table selected numerical
+    integration over a wide body, out to x = 116 at alpha = 0.999, where the
+    interpolated pdf is badly wrong. Evaluated that way the cdf was off by up
+    to 0.99.
     """
 
     def test_reported_example(self):
