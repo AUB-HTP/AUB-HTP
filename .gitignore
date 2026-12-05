@@ -1,4 +1,6 @@
 testground/
+aub_htp/cdf/switching_table_generator/cache/
+aub_htp/cdf/switching_table_generator/out/
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
