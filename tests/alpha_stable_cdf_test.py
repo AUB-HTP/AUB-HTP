@@ -577,6 +577,27 @@ class TestFrontendCdfParameterization:
         s1 = alpha_stable.with_parametrization("S1").cdf(x, alpha, 0.0)
         assert np.max(np.abs(s0 - s1)) < 1e-12
 
+    @pytest.mark.parametrize("parameterization", ["S0", "S1"])
+    @pytest.mark.parametrize(
+        "alpha,beta",
+        [(np.nextafter(1.0, 0.0), 0.5), (1 - 1e-13, 0.5), (1 + 1e-13, -0.5), (1.0, 1e-13)],
+    )
+    def test_parameters_settled_before_the_shift(self, parameterization, alpha, beta):
+        """
+        alpha and beta are settled before the S0/S1 shift is computed, as the
+        cdf settles them, so the shift and the cdf use the same values. At
+        alpha = 1 - 1e-13 the S0 shift used tan(pi*alpha/2), about 6e12, and
+        the cdf returned 1.
+        """
+        x = np.linspace(-5, 5, 11)
+        dist = alpha_stable.with_parametrization(parameterization)
+        try:
+            near = dist.cdf(x, alpha, beta, loc=0.3, scale=2.0)
+            settled = dist.cdf(x, 1.0, 0.0 if abs(beta) < 1e-12 else beta, loc=0.3, scale=2.0)
+        finally:
+            alpha_stable.with_parametrization("S1")
+        np.testing.assert_array_equal(near, settled)
+
     def test_invalid_parameterization_raises(self):
         """Only S0 and S1 are accepted."""
         with pytest.raises(ValueError):
