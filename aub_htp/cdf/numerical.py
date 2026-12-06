@@ -12,6 +12,8 @@ Alpha-stable cdf by numerical integration of the pdf wrapper.
   for alpha = 1.
 """
 
+from functools import lru_cache
+
 import numpy as np
 from scipy.integrate import quad
 
@@ -23,9 +25,11 @@ from aub_htp.pdf.zolotarev import theta0_stable
 NUMERICAL_EPSABS = 1e-8
 
 
+@lru_cache(maxsize=None)
 def cdf_at_zero(alpha, beta):
     """
-    F(0) in standard form (gamma = 1, delta = 0).
+    F(0) in standard form (gamma = 1, delta = 0). Cached on (alpha, beta),
+    since it is the same for every x.
     - alpha != 1: the closed form 1/2 - theta0/pi.
     - alpha = 1, beta = 0 (Cauchy): 1/2 by symmetry.
     - alpha = 1, beta != 0: no closed form, so the Zolotarev integral at x = 0,
