@@ -3,7 +3,7 @@ from pathlib import Path
 from scipy.interpolate import RegularGridInterpolator
 from functools import lru_cache
 
-from .._validation import _settle_alpha
+from .._validation import _settle_alpha, _settle_beta
 from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
 from .numerical import generate_cdf as generate_cdf_numerical
@@ -15,6 +15,11 @@ from .skorohod import generate_cdf as generate_cdf_skorohod
 # F(0) is 5e-6, against 0.4375 at alpha = 1), so only floating-point noise may
 # be settled.
 ALPHA_SETTLE_TOLERANCE = 1e-12
+
+# beta within this of 0 is set to exactly 0, so every method agrees on when
+# alpha = 1 is the Cauchy case. The cdf is continuous in beta, so this moves
+# values by less than 1e-12.
+BETA_SETTLE_TOLERANCE = 1e-12
 
 
 @lru_cache(maxsize=None)
@@ -190,12 +195,14 @@ def generate_alpha_stable_cdf(X, alpha, beta, gamma=1.0, delta=0.0,
     """
     Public cdf wrapper.
     Pipeline:
-    1) Settle alpha, so every method sees exactly 1 or 2 for it.
+    1) Settle alpha and beta, so every method sees exactly 1 or 2 for alpha
+       and exactly 0 for beta when they are that close.
     2) Normalize the query grid to unit scale, sharing the pdf's convention.
     3) Evaluate the piecewise cdf by alpha regime and tabulated interval.
     4) Return F, with no 1/gamma factor: a cdf is a probability, not a density.
     """
     alpha = _settle_alpha(alpha, tolerance=ALPHA_SETTLE_TOLERANCE)
+    beta = _settle_beta(beta, tolerance=BETA_SETTLE_TOLERANCE)
 
     X = np.asarray(X, dtype=np.float64)
     scalar_input = X.ndim == 0

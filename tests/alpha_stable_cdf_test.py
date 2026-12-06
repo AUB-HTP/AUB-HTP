@@ -377,6 +377,32 @@ class TestCdfAlphaSettling:
         )
 
 
+class TestCdfBetaSettling:
+    """
+    generate_alpha_stable_cdf settles beta once, so every method agrees on
+    when alpha = 1 is the Cauchy case, and the cached cdf_at_zero always gets
+    a float.
+    """
+
+    @pytest.mark.parametrize("beta", [1e-13, -1e-13, 5e-324])
+    def test_noise_around_zero_is_settled(self, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, 1.0, beta),
+            generate_alpha_stable_cdf(x, 1.0, 0.0),
+        )
+
+    @pytest.mark.parametrize("alpha,beta", [(1.0, 0.0), (1.0, 0.5), (1.5, -0.5)])
+    def test_array_parameters_are_accepted(self, alpha, beta):
+        # alpha = 1, beta = 0 reaches the cached cdf_at_zero at x = 0, which
+        # raised TypeError for an array beta.
+        x = np.array([-3.0, 0.0, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, np.array(alpha), np.array(beta)),
+            generate_alpha_stable_cdf(x, alpha, beta),
+        )
+
+
 class TestCdfParameterValidation:
     """Out-of-domain parameters are rejected."""
 

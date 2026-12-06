@@ -176,7 +176,7 @@ def check_tail_series_supported(alpha, beta):
     The tail series has no alpha = 1 form except the Cauchy case (beta = 0):
     its coefficients contain tan(pi alpha / 2), which is infinite there.
     """
-    if alpha == 1 and abs(beta) >= 1e-12:
+    if alpha == 1 and beta != 0:
         raise NotImplementedError(
             "Skorohod tail series: alpha = 1 with beta != 0 is not implemented."
         )

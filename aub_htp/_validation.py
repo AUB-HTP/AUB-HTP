@@ -36,3 +36,27 @@ def _settle_alpha(alpha: float, tolerance: float | None = None) -> float:
     if is_close(2):
         return 2.0
     return alpha
+
+
+def _settle_beta(beta: float, tolerance: float) -> float:
+    """
+    Check beta and return it as a float, set to exactly 0 when within
+    tolerance of it.
+
+    The cdf methods branch on beta == 0 (the Cauchy case at alpha = 1), so
+    settling makes them agree on which values count as 0. The cdf is
+    continuous in beta, so a tight tolerance barely changes the result.
+    """
+    # float() would turn "0.5" into 0.5 and True into 1.0.
+    if isinstance(beta, (str, bytes, bool, np.bool_)):
+        raise ValueError(f"beta must be in [-1, 1], got {beta!r}.")
+    try:
+        beta = float(beta)
+    except (TypeError, ValueError):
+        raise ValueError(f"beta must be in [-1, 1], got {beta!r}.") from None
+    if not (-1 <= beta <= 1):
+        raise ValueError(f"beta must be in [-1, 1], got {beta!r}.")
+
+    if abs(beta) <= tolerance:
+        return 0.0
+    return beta
