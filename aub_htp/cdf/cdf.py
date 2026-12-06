@@ -78,7 +78,7 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     - Any point its method could not produce is refilled from the others, so
       the result never contains nan. Numerical integration is only the last
       resort there: Zolotarev does not implement Cauchy, and the Skorohod
-      series gives nan at x = 0, where the numerical method's F(0) is exact.
+      series gives nan at x = 0, where the numerical method gives F(0).
     - Optionally clip into [0,1] and force the result to be non-decreasing.
       Repair happens here, not on the assembled two-sided curve: a cumulative
       maximum applied there would sweep in opposite directions relative to the

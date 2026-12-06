@@ -4,8 +4,8 @@ Alpha-stable cdf by numerical integration of the pdf wrapper.
 - F(x) = F(0) + int_0^x f(t) dt, with quad over the interpolated pdf from
   aub_htp.pdf.
 - Valid for every 0 < alpha <= 2 and -1 <= beta <= 1, in standard form
-  (gamma = 1, delta = 0), where F(0) is exact. Pass standardized x, as the
-  wrapper in cdf.py does. Raises nothing for unsupported parameters.
+  (gamma = 1, delta = 0). Pass standardized x, as the wrapper in cdf.py
+  does. Raises nothing for unsupported parameters.
 - Accuracy is limited by the interpolated pdf rather than by quad. Against
   the Gil-Pelaez reference, the error measured up to 1.4e-4 for alpha != 1
   (worst in the tails near alpha = 1, e.g. alpha = 0.95, x = 5) and 4e-5
@@ -23,13 +23,13 @@ from aub_htp.pdf.zolotarev import theta0_stable
 NUMERICAL_EPSABS = 1e-8
 
 
-def exact_cdf_at_zero(alpha, beta):
+def cdf_at_zero(alpha, beta):
     """
     F(0) in standard form (gamma = 1, delta = 0).
     - alpha != 1: the closed form 1/2 - theta0/pi.
     - alpha = 1, beta = 0 (Cauchy): 1/2 by symmetry.
     - alpha = 1, beta != 0: no closed form, so the Zolotarev integral at x = 0,
-      which is accurate to rounding there.
+      computed with quad.
     """
     if alpha != 1:
         return 0.5 - theta0_stable(alpha, beta) / np.pi
@@ -47,16 +47,16 @@ def generate_cdf_one_point(x, alpha, beta):
 
     pdf = lambda t: generate_alpha_stable_pdf(np.array([t]), alpha, beta)[0]
 
-    # Mass left of the origin, known exactly. Integrating the interpolated pdf
-    # over (-inf, 0] instead is off by up to ~6e-5 for alpha != 1 and ~6e-3
-    # for alpha = 1, and differently for beta and -beta, so the assembled cdf
-    # jumped at x = 0.
-    cdf_at_zero = exact_cdf_at_zero(alpha, beta)
+    # Mass left of the origin, from cdf_at_zero. Integrating the interpolated
+    # pdf over (-inf, 0] instead is off by up to ~6e-5 for alpha != 1 and
+    # ~6e-3 for alpha = 1, and differently for beta and -beta, so the
+    # assembled cdf jumped at x = 0.
+    mass_left_of_origin = cdf_at_zero(alpha, beta)
 
     # F(x) = F(0) + int_0^x f(t) dt, which for x < 0 subtracts int_x^0 f(t) dt.
     value, _ = quad(pdf, 0, x, epsabs=NUMERICAL_EPSABS)
 
-    return cdf_at_zero + value
+    return mass_left_of_origin + value
 
 
 def generate_cdf(X, alpha, beta):
