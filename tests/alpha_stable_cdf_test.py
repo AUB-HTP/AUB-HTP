@@ -30,6 +30,7 @@ from cdf_reference import gil_pelaez_cdf
 from aub_htp import alpha_stable
 from aub_htp.cdf import generate_alpha_stable_cdf
 from aub_htp.cdf.cdf import describe_intervals, generate_switching_intervals
+from aub_htp.pdf.zolotarev import theta0_stable
 
 # The module itself, for monkeypatching. Imported by name because the package
 # re-exports a function from it.
@@ -346,6 +347,33 @@ class TestCdfNearAlphaOne:
 
         np.testing.assert_allclose(
             generate_alpha_stable_cdf(x, alpha, beta), expected, rtol=0, atol=1e-11
+        )
+
+
+class TestCdfAlphaSettling:
+    """
+    generate_alpha_stable_cdf settles alpha once, so every method sees exactly
+    1 for it, but only within ALPHA_SETTLE_TOLERANCE: with beta != 0 the S1
+    cdf jumps at alpha = 1.
+    """
+
+    @pytest.mark.parametrize(
+        "alpha", [np.nextafter(1.0, 0.0), np.nextafter(1.0, 2.0), 1 - 1e-13, 1 + 1e-13]
+    )
+    @pytest.mark.parametrize("beta", [-1.0, 0.0, 0.5])
+    def test_noise_around_one_is_settled(self, alpha, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, alpha, beta),
+            generate_alpha_stable_cdf(x, 1.0, beta),
+        )
+
+    def test_alpha_near_one_is_not_settled(self):
+        # Settled to 1, this would return F(0) = 0.4375 instead of 5e-6.
+        alpha, beta = 0.99999, 0.5
+        expected = 0.5 - theta0_stable(alpha, beta) / np.pi
+        assert generate_alpha_stable_cdf(0.0, alpha, beta) == pytest.approx(
+            expected, abs=1e-12
         )
 
 
