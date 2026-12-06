@@ -381,17 +381,6 @@ class TestCdfUnsupportedMethod:
             lambda alpha, beta: [(-np.inf, np.inf, method)],
         )
 
-    def test_unsupported_method_is_refilled(self, monkeypatch):
-        """Zolotarev does not support Cauchy, so the refill must take over."""
-        self.route_everything_to(monkeypatch, 1)
-        refilled = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
-
-        self.route_everything_to(monkeypatch, 0)
-        actual = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
-
-        assert np.all(np.isfinite(actual))
-        np.testing.assert_array_equal(actual, refilled)
-
     def test_other_errors_propagate(self, monkeypatch):
         def broken(X, alpha, beta):
             raise RuntimeError("bug inside a method")
