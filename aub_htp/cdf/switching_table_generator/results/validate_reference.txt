@@ -1,6 +1,0 @@
-PASS  Levy closed form, alpha=0.5 beta=1            worst rel diff 2.0e-42 (tol 1e-25, 7 points, 1s)
-PASS  Skorohod convergent series, alpha < 1         worst rel diff 1.2e-37 (tol 1e-25, 26 points, 4s)
-PASS  Taylor convergent series, alpha > 1           worst rel diff 1.0e-29 (tol 1e-25, 30 points, 4s)
-PASS  Gil-Pelaez inversion (incl. alpha=1 tail)     worst rel diff 2.8e-20 (tol 1e-19, 6 points, 145s)
-PASS  sweep precision, 30 vs 45 digits              worst rel diff 1.4e-19 (tol 1e-18, 94 points, 19s)
-all checks passed

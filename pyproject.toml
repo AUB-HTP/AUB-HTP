@@ -17,7 +17,6 @@ include-package-data = true
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["aub_htp*"]
-exclude = ["aub_htp.cdf.switching_table_generator*"]   # tooling, see its README
 
 [tool.setuptools.package-data]
 aub_htp = [
@@ -37,7 +36,6 @@ dev = [
     "ipython>=8.38.0",
     "ipywidgets>=8.1.8",
     "matplotlib>=3.7.0",
-    "mpmath>=1.3.0",
     "notebook>=7.5.3",
     "pandas>=2.0.0",
     "plotly>=6.5.2",
