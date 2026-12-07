@@ -364,8 +364,7 @@ def get_alpha_stable_pdf_interpolator(alpha, beta):
         fill_value=0
     )
 
-def generate_alpha_stable_pdf(X, alpha, beta, gamma, delta):
-    #gamma and delta are assumed to be always 1 and 0
+def generate_alpha_stable_pdf(X, alpha, beta):
     return get_alpha_stable_pdf_interpolator(alpha, beta)(X)
     
     

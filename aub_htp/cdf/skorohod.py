@@ -1,3 +1,17 @@
+"""
+Skorohod tail series for the alpha-stable cdf (S1, standard form).
+
+- The wrapper in cdf.py uses only skorohod_tail_series_sf and generate_cdf at
+  the bottom of the file: the tail expansion of P(X > x), built in log space
+  and truncated per point at its smallest term.
+- Valid for every 0 < alpha <= 2 and -1 <= beta <= 1 except alpha = 1 with
+  beta != 0, which raises NotImplementedError. Cauchy uses its closed form.
+- Returns nan where the series is not accurate: at and near x = 0, and
+  wherever the smallest retained term is not small relative to the sum.
+- Formulas I-VI, earlier in the file, are reference implementations of
+  Skorohod's formulas; the wrapper does not use them.
+"""
+
 import numpy as np
 from functools import lru_cache
 from scipy.integrate import quad
@@ -157,6 +171,17 @@ def skorohod_formula_6_cdf(x,alpha):
 # Finalized tail series (the form the CDF wrapper dispatches to)
 # ============================================================================
 
+def check_tail_series_supported(alpha, beta):
+    """
+    The tail series has no alpha = 1 form except the Cauchy case (beta = 0):
+    its coefficients contain tan(pi alpha / 2), which is infinite there.
+    """
+    if alpha == 1 and beta != 0:
+        raise NotImplementedError(
+            "Skorohod tail series: alpha = 1 with beta != 0 is not implemented."
+        )
+
+
 def skorohod_tail_series_sf(x, alpha, beta, nmax=SKOROHOD_TAIL_NMAX):
     """
     Survival function P(X > x) for x > 0 from the Skorohod tail expansion.
@@ -171,12 +196,16 @@ def skorohod_tail_series_sf(x, alpha, beta, nmax=SKOROHOD_TAIL_NMAX):
     - Each point is truncated at its own smallest term (optimal truncation),
       which is what makes the divergent-asymptotic alpha > 1 case work.
 
+    Raises NotImplementedError for alpha = 1 with beta != 0.
+
     Returns nan where the expansion is not trustworthy: x <= 0, or the smallest
     retained term is not small relative to the partial sum. That bound is the
     honest accuracy limit of an asymptotic series -- at alpha=0.3, beta=-0.8 it
     rejects x=0.0125 (where the series reads 0.322 against a true 0.085) and
     accepts x=0.05 onwards (exact to 1e-15).
     """
+    check_tail_series_supported(alpha, beta)
+
     x = np.atleast_1d(np.asarray(x, dtype=np.float64))
     out = np.full(x.shape, np.nan)
 
@@ -184,10 +213,8 @@ def skorohod_tail_series_sf(x, alpha, beta, nmax=SKOROHOD_TAIL_NMAX):
     if not np.any(ok):
         return out
 
-    # alpha == 1 is a removable singularity here: tan(pi/2) is infinite.
-    if abs(alpha - 1.0) < 1e-12:
-        if abs(beta) < 1e-12:
-            out[ok] = np.arctan(1.0 / x[ok]) / np.pi  # Cauchy
+    if alpha == 1:
+        out[ok] = np.arctan(1.0 / x[ok]) / np.pi  # Cauchy
         return out
 
     tan_half = np.tan(np.pi * alpha / 2.0)
@@ -245,9 +272,12 @@ def generate_cdf(X, alpha, beta):
 
     - Evaluates the survival function on |x| and uses the reflection identity
       F(x; alpha, beta) = 1 - F(-x; alpha, -beta) for the left side.
+    - Raises NotImplementedError for alpha = 1 with beta != 0.
     - Returns nan outside the asymptotic regime; the wrapper in cdf.py only
       routes tail points here, so those nans are not reached in normal use.
     """
+    check_tail_series_supported(alpha, beta)
+
     X = np.atleast_1d(np.asarray(X, dtype=np.float64))
     F = np.full(X.shape, np.nan)
 
@@ -260,3 +290,10 @@ def generate_cdf(X, alpha, beta):
         F[neg] = skorohod_tail_series_sf(-X[neg], alpha, -beta)
 
     return F
+
+
+def generate_cdf_one_point(x, alpha, beta):
+    """
+    Skorohod cdf at one point, for the same interface as the other methods.
+    """
+    return float(generate_cdf(np.array([x]), alpha, beta)[0])

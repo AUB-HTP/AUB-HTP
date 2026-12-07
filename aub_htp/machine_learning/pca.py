@@ -1,6 +1,6 @@
 from numbers import Integral
 import numpy as np
-from aub_htp.statistics.statistics import _settle_alpha
+from aub_htp._validation import _settle_alpha
 from .shape import AlphaStableShape, MethodLiteral, check_method
 from sklearn.base import BaseEstimator, ClassNamePrefixFeaturesOutMixin, TransformerMixin
 from sklearn.utils.validation import check_array, check_is_fitted, validate_data

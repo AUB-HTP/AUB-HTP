@@ -10,6 +10,8 @@ from scipy.stats._distn_infrastructure import _ShapeInfo
 from .pdf import generate_alpha_stable_pdf
 from .pdf.multivariate import get_pdf_model
 from .cdf import generate_alpha_stable_cdf
+from .cdf.cdf import ALPHA_SETTLE_TOLERANCE, BETA_SETTLE_TOLERANCE
+from ._validation import _settle_alpha, _settle_beta
 from .random import sample_alpha_stable_vector, IsotropicSampler, UnivariateSampler, EllipticSampler, DiscreteSampler, BaseSpectralMeasureSampler
 from .random.cms_univariate_sampler import sample_cms
 from .random.alpha_stable_sampler import estimate_number_of_convergence_terms
@@ -76,11 +78,11 @@ class alpha_stable_gen(rv_continuous):
 
         pdf: np.ndarray
         if np.all(alpha == alpha[0]) and np.all(beta == beta[0]):
-            pdf = generate_alpha_stable_pdf(x, alpha[0], beta[0], 1, 0)
+            pdf = generate_alpha_stable_pdf(x, alpha[0], beta[0])
             
         else:
             pdf = np.array([
-                generate_alpha_stable_pdf(xi, ai, bi, 1, 0)
+                generate_alpha_stable_pdf(xi, ai, bi)
                 for xi, ai, bi in zip(x, alpha, beta)
             ])
 
@@ -93,6 +95,18 @@ class alpha_stable_gen(rv_continuous):
         (x, alpha, beta, delta, gamma), size = _sanitize_array_args(x, alpha, beta, delta, gamma)
         if size == (0,):
             return np.array([])
+
+        # Settle alpha and beta as generate_alpha_stable_cdf does, so the shift
+        # below uses the same values as the cdf. Invalid values are left for
+        # SciPy, which returns nan for them.
+        alpha = np.array([
+            _settle_alpha(a, tolerance=ALPHA_SETTLE_TOLERANCE) if 0 < a <= 2 else a
+            for a in alpha
+        ])
+        beta = np.array([
+            _settle_beta(b, tolerance=BETA_SETTLE_TOLERANCE) if -1 <= b <= 1 else b
+            for b in beta
+        ])
 
         if np.all(alpha == alpha[0]) \
         and np.all(beta == beta[0]) \

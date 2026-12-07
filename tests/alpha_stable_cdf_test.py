@@ -1,12 +1,14 @@
 """
 Unit tests for the hybrid alpha-stable CDF wrapper.
 
-The wrapper dispatches each x to whichever of three methods the offline
-method-selection search found most accurate for that (alpha, beta, x):
+The wrapper dispatches each x by a switching table built by an offline
+method-selection search for each (alpha, beta, x):
 
-- 'Z' Zolotarev closed form
-- 'I' numerical integration of the pdf wrapper
-- 'S' Skorohod tail series with optimal truncation
+- 'Z' Zolotarev integral form
+- 'S' Skorohod tail series with optimal truncation, in the tail
+- 'I' numerical integration of the pdf wrapper: the table still selects it,
+  but those intervals are evaluated with Zolotarev, and it is only the last
+  resort when refilling (see generate_cdf_positive_side)
 
 Covered here:
 - dimension handling (scalar, 1D, list, empty)
@@ -15,15 +17,24 @@ Covered here:
 - tail decay exponent, which should recover -alpha
 - agreement with scipy where scipy is itself reliable
 - the switching table loads and covers the positive axis
+- invalid alpha or beta: ValueError from the core, nan from the frontend
 """
+
+import importlib
 
 import pytest
 import numpy as np
 from scipy.stats import levy_stable
 
+from cdf_reference import gil_pelaez_cdf
 from aub_htp import alpha_stable
 from aub_htp.cdf import generate_alpha_stable_cdf
 from aub_htp.cdf.cdf import describe_intervals, generate_switching_intervals
+from aub_htp.pdf.zolotarev import theta0_stable
+
+# The module itself, for monkeypatching. Imported by name because the package
+# re-exports a function from it.
+cdf_module = importlib.import_module("aub_htp.cdf.cdf")
 
 
 # (alpha, beta) pairs spanning both sides of alpha = 1 and a range of skew.
@@ -37,10 +48,11 @@ CONFIGURATIONS = [
     (1.80, 0.80),
 ]
 
-# Worst observed disagreement with scipy over these configurations is 6.8e-5,
-# in the numerically-integrated body for alpha < 1; the median is machine
-# precision. 2e-4 leaves headroom without making the check vacuous.
-SCIPY_TOLERANCE = 2e-4
+# Worst observed disagreement with scipy in the tests below is 4.6e-6, at
+# alpha = 1.8, beta = 0.8, x = -100. That error is scipy's own: the Gil-Pelaez
+# reference agrees with this cdf there to 3e-16. Everywhere else the two agree
+# to 3e-15.
+SCIPY_TOLERANCE = 1e-5
 
 
 class TestCdfDimensions:
@@ -265,20 +277,173 @@ class TestSwitchingTable:
         assert "->" in describe_intervals(1.5, 0.0)
 
 
+# (0.70, 0.50) and (0.50, 0.90) are added because the cdf used to jump at
+# their switching boundaries, where the numerical method handed over to the
+# Skorohod series while off by up to ~1e-6.
+CONTINUITY_CASES = CONFIGURATIONS + [(0.70, 0.50), (0.50, 0.90)]
+
+
+class TestCdfContinuity:
+    """The cdf is continuous, so it must not jump where the methods hand over."""
+
+    @pytest.mark.parametrize("alpha,beta", CONTINUITY_CASES)
+    def test_no_jump_at_origin_or_switch_points(self, alpha, beta):
+        """
+        F(c + eps) - F(c - eps) is about 2 eps f(c), far below 1e-8, at the
+        origin and at every switching boundary on both sides of it. The
+        negative side reflects with beta -> -beta, so its boundaries come from
+        the -beta table.
+        """
+        eps = 1e-12
+        cuts = [0.0]
+        cuts += [hi for _, hi, _ in generate_switching_intervals(alpha, beta) if np.isfinite(hi)]
+        cuts += [-hi for _, hi, _ in generate_switching_intervals(alpha, -beta) if np.isfinite(hi)]
+
+        for cut in cuts:
+            jump = (generate_alpha_stable_cdf(cut + eps, alpha, beta)
+                    - generate_alpha_stable_cdf(cut - eps, alpha, beta))
+            assert abs(jump) < 1e-8, f"jump of {jump:.1e} at x = {cut:+.4g}"
+
+
+class TestCdfAlphaOne:
+    """alpha = 1 has its own Zolotarev formula and was missing from CONFIGURATIONS."""
+
+    @pytest.mark.parametrize(
+        # Fixed Zolotarev and levy_stable.cdf agree on these to 5e-16.
+        "beta,x,expected",
+        [
+            (0.5, 1.0, 0.6635450982516818),
+            (0.5, -1.0, 0.16544377720976566),
+            (-0.5, 0.5, 0.7135914767049377),
+            (1.0, 2.0, 0.7041078620442087),
+        ],
+    )
+    def test_values(self, beta, x, expected):
+        assert generate_alpha_stable_cdf(x, 1.0, beta) == pytest.approx(expected, abs=1e-10)
+
+
+class TestCdfNearAlphaOne:
+    """
+    Close to alpha = 1 the switching table selects numerical integration over
+    a wide body, out to x = 116 at alpha = 0.999, where the interpolated pdf is
+    badly wrong. Evaluated that way the cdf was off by up to 0.99; those
+    intervals now use Zolotarev.
+    """
+
+    def test_reported_example(self):
+        # Reported on the PR: this returned 1.0 after clipping. Zolotarev,
+        # which main fell back to here, gives 0.99950106...; the Gil-Pelaez
+        # reference cannot evaluate alpha = 0.999 with beta != 0.
+        assert generate_alpha_stable_cdf(1.0, 0.999, -0.5) == pytest.approx(
+            0.9995010610641754, abs=1e-12
+        )
+
+    @pytest.mark.parametrize("alpha", [0.97, 0.98, 0.99, 0.995, 1.005, 1.01, 1.03])
+    @pytest.mark.parametrize("beta", [-1.0, -0.5, 0.1, 0.5, 1.0])
+    def test_matches_gil_pelaez(self, alpha, beta):
+        # Largest difference measured on this grid: 4e-14.
+        x = np.array([-10.0, -1.0, 0.3, 1.0, 10.0])
+        expected = [gil_pelaez_cdf(value, alpha, beta) for value in x]
+
+        np.testing.assert_allclose(
+            generate_alpha_stable_cdf(x, alpha, beta), expected, rtol=0, atol=1e-11
+        )
+
+
+class TestCdfAlphaSettling:
+    """
+    generate_alpha_stable_cdf settles alpha once, so every method sees exactly
+    1 for it, but only within ALPHA_SETTLE_TOLERANCE: with beta != 0 the S1
+    cdf jumps at alpha = 1.
+    """
+
+    @pytest.mark.parametrize(
+        "alpha", [np.nextafter(1.0, 0.0), np.nextafter(1.0, 2.0), 1 - 1e-13, 1 + 1e-13]
+    )
+    @pytest.mark.parametrize("beta", [-1.0, 0.0, 0.5])
+    def test_noise_around_one_is_settled(self, alpha, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, alpha, beta),
+            generate_alpha_stable_cdf(x, 1.0, beta),
+        )
+
+    def test_alpha_near_one_is_not_settled(self):
+        # Settled to 1, this would return F(0) = 0.4375 instead of 5e-6.
+        alpha, beta = 0.99999, 0.5
+        expected = 0.5 - theta0_stable(alpha, beta) / np.pi
+        assert generate_alpha_stable_cdf(0.0, alpha, beta) == pytest.approx(
+            expected, abs=1e-12
+        )
+
+
+class TestCdfBetaSettling:
+    """
+    generate_alpha_stable_cdf settles beta once, so every method agrees on
+    when alpha = 1 is the Cauchy case, and the cached cdf_at_zero always gets
+    a float.
+    """
+
+    @pytest.mark.parametrize("beta", [1e-13, -1e-13, 5e-324])
+    def test_noise_around_zero_is_settled(self, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, 1.0, beta),
+            generate_alpha_stable_cdf(x, 1.0, 0.0),
+        )
+
+    @pytest.mark.parametrize("alpha,beta", [(1.0, 0.0), (1.0, 0.5), (1.5, -0.5)])
+    def test_array_parameters_are_accepted(self, alpha, beta):
+        # alpha = 1, beta = 0 reaches the cached cdf_at_zero at x = 0, which
+        # raised TypeError for an array beta.
+        x = np.array([-3.0, 0.0, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, np.array(alpha), np.array(beta)),
+            generate_alpha_stable_cdf(x, alpha, beta),
+        )
+
+
 class TestCdfParameterValidation:
     """Out-of-domain parameters are rejected."""
 
     @pytest.mark.parametrize("alpha", [-0.5, 0.0, 2.5])
     def test_invalid_alpha_raises(self, alpha):
         """alpha must satisfy 0 < alpha <= 2."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             generate_alpha_stable_cdf(np.array([0.0]), alpha, 0.0)
 
     @pytest.mark.parametrize("beta", [-1.5, 1.5])
     def test_invalid_beta_raises(self, beta):
         """beta must satisfy -1 <= beta <= 1."""
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             generate_alpha_stable_cdf(np.array([0.0]), 1.5, beta)
+
+
+class TestCdfUnsupportedMethod:
+    """
+    A method raises NotImplementedError for parameters it does not support,
+    and the wrapper then falls back to another method. Any other exception
+    is a bug and must reach the caller.
+    """
+
+    X = np.array([0.1, 1.0, 5.0])
+
+    @staticmethod
+    def route_everything_to(monkeypatch, method):
+        monkeypatch.setattr(
+            cdf_module, "generate_switching_intervals",
+            lambda alpha, beta: [(-np.inf, np.inf, method)],
+        )
+
+    def test_other_errors_propagate(self, monkeypatch):
+        def broken(X, alpha, beta):
+            raise RuntimeError("bug inside a method")
+
+        self.route_everything_to(monkeypatch, 0)
+        monkeypatch.setattr(cdf_module, "generate_cdf_zolotarev", broken)
+
+        with pytest.raises(RuntimeError):
+            generate_alpha_stable_cdf(self.X, 1.5, 0.0)
 
 
 @pytest.fixture(autouse=True)
@@ -360,6 +525,33 @@ class TestFrontendCdfValues:
         assert abs(alpha_stable.cdf(alpha_stable.ppf(q, 1.5, 0.0), 1.5, 0.0) - q) < 1e-6
 
 
+class TestFrontendCdfInvalidParameters:
+    """
+    The core raises ValueError for invalid alpha or beta (see
+    TestCdfParameterValidation), while the SciPy frontend returns nan, as
+    every rv_continuous does when _argcheck rejects its parameters.
+    """
+
+    @pytest.mark.parametrize(
+        "alpha,beta",
+        [(2.5, 0.0), (0.0, 0.0), (-0.5, 0.0), (1.5, 1.5), (1.5, -2.0), (np.nan, 0.0)],
+    )
+    def test_invalid_parameters_give_nan(self, alpha, beta):
+        assert np.isnan(alpha_stable.cdf(0.3, alpha, beta))
+        assert np.isnan(alpha_stable.sf(0.3, alpha, beta))
+        assert np.isnan(alpha_stable.ppf(0.5, alpha, beta))
+
+    def test_only_the_invalid_entry_is_nan(self):
+        values = alpha_stable.cdf(0.3, np.array([1.5, 2.5, 0.8]), 0.0)
+
+        assert np.isnan(values[1])
+        assert np.all(np.isfinite(values[[0, 2]]))
+
+    @pytest.mark.parametrize("alpha,beta", [(2.0, 0.0), (0.5, 1.0), (0.5, -1.0)])
+    def test_boundary_parameters_are_accepted(self, alpha, beta):
+        assert np.isfinite(alpha_stable.cdf(0.3, alpha, beta))
+
+
 class TestFrontendCdfParameterization:
     """S0 and S1 must be handled the way .pdf handles them."""
 
@@ -384,6 +576,27 @@ class TestFrontendCdfParameterization:
         s0 = alpha_stable.with_parametrization("S0").cdf(x, alpha, 0.0)
         s1 = alpha_stable.with_parametrization("S1").cdf(x, alpha, 0.0)
         assert np.max(np.abs(s0 - s1)) < 1e-12
+
+    @pytest.mark.parametrize("parameterization", ["S0", "S1"])
+    @pytest.mark.parametrize(
+        "alpha,beta",
+        [(np.nextafter(1.0, 0.0), 0.5), (1 - 1e-13, 0.5), (1 + 1e-13, -0.5), (1.0, 1e-13)],
+    )
+    def test_parameters_settled_before_the_shift(self, parameterization, alpha, beta):
+        """
+        alpha and beta are settled before the S0/S1 shift is computed, as the
+        cdf settles them, so the shift and the cdf use the same values. At
+        alpha = 1 - 1e-13 the S0 shift used tan(pi*alpha/2), about 6e12, and
+        the cdf returned 1.
+        """
+        x = np.linspace(-5, 5, 11)
+        dist = alpha_stable.with_parametrization(parameterization)
+        try:
+            near = dist.cdf(x, alpha, beta, loc=0.3, scale=2.0)
+            settled = dist.cdf(x, 1.0, 0.0 if abs(beta) < 1e-12 else beta, loc=0.3, scale=2.0)
+        finally:
+            alpha_stable.with_parametrization("S1")
+        np.testing.assert_array_equal(near, settled)
 
     def test_invalid_parameterization_raises(self):
         """Only S0 and S1 are accepted."""
