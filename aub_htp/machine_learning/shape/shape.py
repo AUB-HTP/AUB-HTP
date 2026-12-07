@@ -3,7 +3,7 @@ import numpy as np
 from sklearn.base import BaseEstimator
 from sklearn.utils.validation import validate_data
 
-from aub_htp.statistics.statistics import _settle_alpha
+from aub_htp._validation import _settle_alpha
 from .ratio import estimate_correlation_ratio
 from .log_difference import estimate_correlation_log_difference
 from .sheppard import estimate_correlation_sheppard

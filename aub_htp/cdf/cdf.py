@@ -3,11 +3,24 @@ from pathlib import Path
 from scipy.interpolate import RegularGridInterpolator
 from functools import lru_cache
 
+from .._validation import _settle_alpha, _settle_beta
 from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
 from .numerical import generate_cdf as generate_cdf_numerical
 from .skorohod import generate_cdf as generate_cdf_skorohod
 from .taylor import generate_cdf as generate_cdf_taylor
+
+# alpha within this of 1 or 2 is set to exactly 1 or 2, so every method sees
+# the same value. It is far tighter than _settle_alpha's default (about 1e-5):
+# with beta != 0 the S1 cdf jumps at alpha = 1 (at alpha = 0.99999, beta = 0.5,
+# F(0) is 5e-6, against 0.4375 at alpha = 1), so only floating-point noise may
+# be settled.
+ALPHA_SETTLE_TOLERANCE = 1e-12
+
+# beta within this of 0 is set to exactly 0, so every method agrees on when
+# alpha = 1 is the Cauchy case. The cdf is continuous in beta, so this moves
+# values by less than 1e-12.
+BETA_SETTLE_TOLERANCE = 1e-12
 
 
 @lru_cache(maxsize=None)
@@ -81,7 +94,7 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     - Any point its method could not produce is refilled from the others, so
       the result never contains nan. Numerical integration is only the last
       resort there: Zolotarev does not implement Cauchy, and the Skorohod
-      series gives nan at x = 0, where the numerical method's F(0) is exact.
+      series gives nan at x = 0, where the numerical method gives F(0).
     - Optionally clip into [0,1] and force the result to be non-decreasing.
       Repair happens here, not on the assembled two-sided curve: a cumulative
       maximum applied there would sweep in opposite directions relative to the
@@ -187,10 +200,15 @@ def generate_alpha_stable_cdf(X, alpha, beta, gamma=1.0, delta=0.0,
     """
     Public cdf wrapper.
     Pipeline:
-    1) Normalize the query grid to unit scale, sharing the pdf's convention.
-    2) Evaluate the piecewise cdf by alpha regime and tabulated interval.
-    3) Return F, with no 1/gamma factor: a cdf is a probability, not a density.
+    1) Settle alpha and beta, so every method sees exactly 1 or 2 for alpha
+       and exactly 0 for beta when they are that close.
+    2) Normalize the query grid to unit scale, sharing the pdf's convention.
+    3) Evaluate the piecewise cdf by alpha regime and tabulated interval.
+    4) Return F, with no 1/gamma factor: a cdf is a probability, not a density.
     """
+    alpha = _settle_alpha(alpha, tolerance=ALPHA_SETTLE_TOLERANCE)
+    beta = _settle_beta(beta, tolerance=BETA_SETTLE_TOLERANCE)
+
     X = np.asarray(X, dtype=np.float64)
     scalar_input = X.ndim == 0
     X = np.atleast_1d(X)

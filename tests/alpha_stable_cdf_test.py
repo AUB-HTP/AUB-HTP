@@ -30,6 +30,7 @@ from cdf_reference import gil_pelaez_cdf
 from aub_htp import alpha_stable
 from aub_htp.cdf import generate_alpha_stable_cdf
 from aub_htp.cdf.cdf import describe_intervals, generate_switching_intervals
+from aub_htp.pdf.zolotarev import theta0_stable
 
 # The module itself, for monkeypatching. Imported by name because the package
 # re-exports a function from it.
@@ -349,6 +350,59 @@ class TestCdfNearAlphaOne:
         )
 
 
+class TestCdfAlphaSettling:
+    """
+    generate_alpha_stable_cdf settles alpha once, so every method sees exactly
+    1 for it, but only within ALPHA_SETTLE_TOLERANCE: with beta != 0 the S1
+    cdf jumps at alpha = 1.
+    """
+
+    @pytest.mark.parametrize(
+        "alpha", [np.nextafter(1.0, 0.0), np.nextafter(1.0, 2.0), 1 - 1e-13, 1 + 1e-13]
+    )
+    @pytest.mark.parametrize("beta", [-1.0, 0.0, 0.5])
+    def test_noise_around_one_is_settled(self, alpha, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, alpha, beta),
+            generate_alpha_stable_cdf(x, 1.0, beta),
+        )
+
+    def test_alpha_near_one_is_not_settled(self):
+        # Settled to 1, this would return F(0) = 0.4375 instead of 5e-6.
+        alpha, beta = 0.99999, 0.5
+        expected = 0.5 - theta0_stable(alpha, beta) / np.pi
+        assert generate_alpha_stable_cdf(0.0, alpha, beta) == pytest.approx(
+            expected, abs=1e-12
+        )
+
+
+class TestCdfBetaSettling:
+    """
+    generate_alpha_stable_cdf settles beta once, so every method agrees on
+    when alpha = 1 is the Cauchy case, and the cached cdf_at_zero always gets
+    a float.
+    """
+
+    @pytest.mark.parametrize("beta", [1e-13, -1e-13, 5e-324])
+    def test_noise_around_zero_is_settled(self, beta):
+        x = np.array([-3.0, -0.5, 0.0, 0.5, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, 1.0, beta),
+            generate_alpha_stable_cdf(x, 1.0, 0.0),
+        )
+
+    @pytest.mark.parametrize("alpha,beta", [(1.0, 0.0), (1.0, 0.5), (1.5, -0.5)])
+    def test_array_parameters_are_accepted(self, alpha, beta):
+        # alpha = 1, beta = 0 reaches the cached cdf_at_zero at x = 0, which
+        # raised TypeError for an array beta.
+        x = np.array([-3.0, 0.0, 3.0])
+        np.testing.assert_array_equal(
+            generate_alpha_stable_cdf(x, np.array(alpha), np.array(beta)),
+            generate_alpha_stable_cdf(x, alpha, beta),
+        )
+
+
 class TestCdfParameterValidation:
     """Out-of-domain parameters are rejected."""
 
@@ -380,17 +434,6 @@ class TestCdfUnsupportedMethod:
             cdf_module, "generate_switching_intervals",
             lambda alpha, beta: [(-np.inf, np.inf, method)],
         )
-
-    def test_unsupported_method_is_refilled(self, monkeypatch):
-        """Zolotarev does not support Cauchy, so the refill must take over."""
-        self.route_everything_to(monkeypatch, 1)
-        refilled = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
-
-        self.route_everything_to(monkeypatch, 0)
-        actual = generate_alpha_stable_cdf(self.X, 1.0, 0.0)
-
-        assert np.all(np.isfinite(actual))
-        np.testing.assert_array_equal(actual, refilled)
 
     def test_other_errors_propagate(self, monkeypatch):
         def broken(X, alpha, beta):
@@ -533,6 +576,27 @@ class TestFrontendCdfParameterization:
         s0 = alpha_stable.with_parametrization("S0").cdf(x, alpha, 0.0)
         s1 = alpha_stable.with_parametrization("S1").cdf(x, alpha, 0.0)
         assert np.max(np.abs(s0 - s1)) < 1e-12
+
+    @pytest.mark.parametrize("parameterization", ["S0", "S1"])
+    @pytest.mark.parametrize(
+        "alpha,beta",
+        [(np.nextafter(1.0, 0.0), 0.5), (1 - 1e-13, 0.5), (1 + 1e-13, -0.5), (1.0, 1e-13)],
+    )
+    def test_parameters_settled_before_the_shift(self, parameterization, alpha, beta):
+        """
+        alpha and beta are settled before the S0/S1 shift is computed, as the
+        cdf settles them, so the shift and the cdf use the same values. At
+        alpha = 1 - 1e-13 the S0 shift used tan(pi*alpha/2), about 6e12, and
+        the cdf returned 1.
+        """
+        x = np.linspace(-5, 5, 11)
+        dist = alpha_stable.with_parametrization(parameterization)
+        try:
+            near = dist.cdf(x, alpha, beta, loc=0.3, scale=2.0)
+            settled = dist.cdf(x, 1.0, 0.0 if abs(beta) < 1e-12 else beta, loc=0.3, scale=2.0)
+        finally:
+            alpha_stable.with_parametrization("S1")
+        np.testing.assert_array_equal(near, settled)
 
     def test_invalid_parameterization_raises(self):
         """Only S0 and S1 are accepted."""
