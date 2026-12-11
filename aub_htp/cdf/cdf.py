@@ -8,6 +8,7 @@ from ..pdf.pdf import normalize_inputs
 from .zolotarev import generate_cdf as generate_cdf_zolotarev
 from .numerical import generate_cdf as generate_cdf_numerical
 from .skorohod import generate_cdf as generate_cdf_skorohod
+from .taylor import generate_cdf as generate_cdf_taylor
 
 # alpha within this of 1 or 2 is set to exactly 1 or 2, so every method sees
 # the same value. It is far tighter than _settle_alpha's default (about 1e-5):
@@ -53,8 +54,8 @@ def generate_switching_intervals(alpha, beta):
     """
     Intervals over x >= 0 and the method chosen for each, per (alpha,beta).
     - Upper bounds and method codes are read from interpolators, as in the pdf.
-    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series.
-      Code 1 is evaluated with Zolotarev; see generate_cdf_positive_side.
+    - Method codes are 0 Zolotarev, 1 Skorohod series, 2 Taylor series at the
+      origin.
     - A code of -1 marks an unused slot, so the walk stops there.
     - The first interval opens at -inf so that x = 0 falls inside it.
     Returns a list of (lower_bound, upper_bound, method) tuples.
@@ -81,17 +82,14 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     """
     Piecewise cdf on x >= 0.
     - Each tabulated interval is evaluated by the method selected for it:
-      • Skorohod tail series where the table selects it (code 2), in the tail
-      • Zolotarev integral form everywhere else (codes 0 and 1)
-    - The table predates the Zolotarev fixes and still selects numerical
-      integration (code 1) for much of the body. That method integrates the
-      interpolated pdf, which near alpha = 1 is off by up to ~1, and it is the
-      least accurate and the slowest method elsewhere, so those intervals use
-      Zolotarev instead, which is accurate for every alpha and beta.
+      • Zolotarev integral form in the body (code 0)
+      • Skorohod tail series in the tail (code 1)
+      • Taylor series at the origin, where the table selects it (code 2)
     - Any point its method could not produce is refilled from the others, so
-      the result never contains nan. Numerical integration is only the last
-      resort there: Zolotarev does not implement Cauchy, and the Skorohod
-      series gives nan at x = 0, where the numerical method gives F(0).
+      the result never contains nan. Numerical integration, which integrates
+      the interpolated pdf and is the least accurate and slowest method, is
+      only the last resort there: Zolotarev does not implement Cauchy, and the
+      Skorohod series gives nan at x = 0, where the numerical method gives F(0).
     - Optionally clip into [0,1] and force the result to be non-decreasing.
       Repair happens here, not on the assembled two-sided curve: a cumulative
       maximum applied there would sweep in opposite directions relative to the
@@ -108,10 +106,12 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
         # A method raises NotImplementedError for parameters it does not
         # support; those points stay nan and are refilled below.
         try:
-            if method in (0, 1):
+            if method == 0:
                 cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
-            elif method == 2:
+            elif method == 1:
                 cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
+            elif method == 2:
+                cdf[mask] = generate_cdf_taylor(X[mask], alpha, beta)
         except NotImplementedError:
             continue
 
@@ -218,10 +218,9 @@ def generate_alpha_stable_cdf(X, alpha, beta, gamma=1.0, delta=0.0,
 def describe_intervals(alpha, beta):
     """
     Readable map of which method covers which interval on x >= 0.
-    - Method codes are decoded here, for diagnostics only, to the method that
-      actually evaluates the interval: code 1 is evaluated with Zolotarev.
+    - Method codes are decoded here, for diagnostics only.
     """
-    names = {0: "zolotarev", 1: "zolotarev", 2: "skorohod"}
+    names = {0: "zolotarev", 1: "skorohod", 2: "taylor"}
 
     return "  ".join(
         f"({max(lower_bound, 0.0):+.4g},{upper_bound:+.4g}]->{names[method]}"
