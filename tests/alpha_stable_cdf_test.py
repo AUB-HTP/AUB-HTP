@@ -265,12 +265,12 @@ class TestSwitchingTable:
     def test_methods_are_known(self, alpha, beta):
         """Every interval names Zolotarev, Skorohod or Taylor; never numerical integration."""
         for _, _, method in generate_switching_intervals(alpha, beta):
-            assert method in (0, 2, 3)
+            assert method in (0, 1, 2)
 
     def test_tail_interval_uses_series(self):
         """The unbounded interval is always the asymptotic tail series."""
         for alpha, beta in CONFIGURATIONS:
-            assert generate_switching_intervals(alpha, beta)[-1][2] == 2
+            assert generate_switching_intervals(alpha, beta)[-1][2] == 1
 
     def test_describe_is_readable(self):
         """describe_intervals returns a non-empty summary string."""

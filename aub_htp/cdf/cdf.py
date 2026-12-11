@@ -54,8 +54,8 @@ def generate_switching_intervals(alpha, beta):
     """
     Intervals over x >= 0 and the method chosen for each, per (alpha,beta).
     - Upper bounds and method codes are read from interpolators, as in the pdf.
-    - Method codes are 0 Zolotarev, 2 Skorohod series, 3 Taylor series at the
-      origin. Code 1, numerical integration, is no longer used.
+    - Method codes are 0 Zolotarev, 1 Skorohod series, 2 Taylor series at the
+      origin.
     - A code of -1 marks an unused slot, so the walk stops there.
     - The first interval opens at -inf so that x = 0 falls inside it.
     Returns a list of (lower_bound, upper_bound, method) tuples.
@@ -83,8 +83,8 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
     Piecewise cdf on x >= 0.
     - Each tabulated interval is evaluated by the method selected for it:
       • Zolotarev integral form in the body (code 0)
-      • Skorohod tail series in the tail (code 2)
-      • Taylor series at the origin, where the table selects it (code 3)
+      • Skorohod tail series in the tail (code 1)
+      • Taylor series at the origin, where the table selects it (code 2)
     - Any point its method could not produce is refilled from the others, so
       the result never contains nan. Numerical integration, which integrates
       the interpolated pdf and is the least accurate and slowest method, is
@@ -108,9 +108,9 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
         try:
             if method == 0:
                 cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
-            elif method == 2:
+            elif method == 1:
                 cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
-            elif method == 3:
+            elif method == 2:
                 cdf[mask] = generate_cdf_taylor(X[mask], alpha, beta)
         except NotImplementedError:
             continue
@@ -220,7 +220,7 @@ def describe_intervals(alpha, beta):
     Readable map of which method covers which interval on x >= 0.
     - Method codes are decoded here, for diagnostics only.
     """
-    names = {0: "zolotarev", 2: "skorohod", 3: "taylor"}
+    names = {0: "zolotarev", 1: "skorohod", 2: "taylor"}
 
     return "  ".join(
         f"({max(lower_bound, 0.0):+.4g},{upper_bound:+.4g}]->{names[method]}"
