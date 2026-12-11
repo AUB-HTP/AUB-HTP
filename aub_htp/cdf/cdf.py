@@ -54,10 +54,8 @@ def generate_switching_intervals(alpha, beta):
     """
     Intervals over x >= 0 and the method chosen for each, per (alpha,beta).
     - Upper bounds and method codes are read from interpolators, as in the pdf.
-    - Method codes are 0 Zolotarev, 1 numerical integration, 2 Skorohod series,
-      3 Taylor series at the origin. The table selects only 0, 2 and 3; a
-      code 1 interval would be evaluated with Zolotarev, see
-      generate_cdf_positive_side.
+    - Method codes are 0 Zolotarev, 2 Skorohod series, 3 Taylor series at the
+      origin. Code 1, numerical integration, is no longer used.
     - A code of -1 marks an unused slot, so the walk stops there.
     - The first interval opens at -inf so that x = 0 falls inside it.
     Returns a list of (lower_bound, upper_bound, method) tuples.
@@ -87,14 +85,11 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
       • Zolotarev integral form in the body (code 0)
       • Skorohod tail series in the tail (code 2)
       • Taylor series at the origin, where the table selects it (code 3)
-    - The table does not select numerical integration (code 1). That method
-      integrates the interpolated pdf, which near alpha = 1 is off by up to
-      ~1, and it is the least accurate and the slowest method elsewhere. A
-      code 1 interval would be evaluated with Zolotarev.
     - Any point its method could not produce is refilled from the others, so
-      the result never contains nan. Numerical integration is only the last
-      resort there: Zolotarev does not implement Cauchy, and the Skorohod
-      series gives nan at x = 0, where the numerical method gives F(0).
+      the result never contains nan. Numerical integration, which integrates
+      the interpolated pdf and is the least accurate and slowest method, is
+      only the last resort there: Zolotarev does not implement Cauchy, and the
+      Skorohod series gives nan at x = 0, where the numerical method gives F(0).
     - Optionally clip into [0,1] and force the result to be non-decreasing.
       Repair happens here, not on the assembled two-sided curve: a cumulative
       maximum applied there would sweep in opposite directions relative to the
@@ -111,7 +106,7 @@ def generate_cdf_positive_side(X, alpha, beta, clip=True, enforce_monotone=True)
         # A method raises NotImplementedError for parameters it does not
         # support; those points stay nan and are refilled below.
         try:
-            if method in (0, 1):
+            if method == 0:
                 cdf[mask] = generate_cdf_zolotarev(X[mask], alpha, beta)
             elif method == 2:
                 cdf[mask] = generate_cdf_skorohod(X[mask], alpha, beta)
@@ -223,10 +218,9 @@ def generate_alpha_stable_cdf(X, alpha, beta, gamma=1.0, delta=0.0,
 def describe_intervals(alpha, beta):
     """
     Readable map of which method covers which interval on x >= 0.
-    - Method codes are decoded here, for diagnostics only, to the method that
-      actually evaluates the interval: code 1 is evaluated with Zolotarev.
+    - Method codes are decoded here, for diagnostics only.
     """
-    names = {0: "zolotarev", 1: "zolotarev", 2: "skorohod", 3: "taylor"}
+    names = {0: "zolotarev", 2: "skorohod", 3: "taylor"}
 
     return "  ".join(
         f"({max(lower_bound, 0.0):+.4g},{upper_bound:+.4g}]->{names[method]}"
