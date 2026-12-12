@@ -7,8 +7,9 @@ Zolotarev integral form of the alpha-stable cdf (S1, standard form).
 - For alpha > 1 and 0 < x < TAYLOR_MAX_X it uses the Taylor series at the
   origin instead, where the integral loses F(x) - F(0) to quad's tolerance.
 - Raises NotImplementedError for alpha = 1, beta = 0 (Cauchy).
-- Integral tolerances: epsabs 1e-14, epsrel 1e-12 for alpha != 1, epsabs
-  1e-8 for alpha = 1, with breakpoints where the integrand falls from 1 to 0.
+- Integral tolerances: epsabs 1e-14, epsrel 1e-12, limit 200 for every
+  alpha, with breakpoints where the integrand falls from 1 to 0. (At
+  alpha = 1 epsabs used to be 1e-8, which left errors up to 1.6e-10.)
 """
 
 import numpy as np
@@ -102,7 +103,9 @@ def generate_cdf_one_point(x, alpha, beta):
                 -np.pi / 2,
                 np.pi / 2,
                 points=transition_points(log_g, -np.pi / 2, np.pi / 2),   # BREAKPOINTS
-                epsabs=1e-8
+                epsabs=1e-14,
+                epsrel=1e-12,
+                limit=200
             )
 
         return value / np.pi

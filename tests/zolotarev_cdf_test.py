@@ -30,7 +30,7 @@ def taylor_cdf_at_zero(x, alpha, beta, terms=60):
             + (k + 1) / alpha * np.log(np.cos(alpha * theta0))
             + (k + 1) * np.log(x) - gammaln(k + 2)
         )
-        phase = np.real((-1j) ** k * np.exp(1j * (k + 1) * theta0))
+        phase = np.real((1, -1j, -1, 1j)[k % 4] * np.exp(1j * (k + 1) * theta0))   # exact (-i)^k
         total += np.exp(log_magnitude) * phase / np.pi
     return total
 

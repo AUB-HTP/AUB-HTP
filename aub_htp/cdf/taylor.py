@@ -24,6 +24,10 @@ TAYLOR_MAX_X = 1e-2
 # about 1e-12.
 TAYLOR_CANCELLATION_TOL = 1e-14
 
+# (-i)^k for k mod 4, exactly: (-1j) ** k in floating point picks up a real
+# part of order 1e-15 from k = 101 on, e.g. (-1j) ** 101 = 4.4e-15 - 1j.
+POWERS_OF_MINUS_I = (1, -1j, -1, 1j)
+
 
 def taylor_cdf_near_zero(x, alpha, theta0, max_terms=200, tol=1e-17):
     """
@@ -61,7 +65,7 @@ def taylor_cdf_near_zero(x, alpha, theta0, max_terms=200, tol=1e-17):
         )
         magnitude = np.exp(log_magnitude) / np.pi
         largest_magnitude = max(largest_magnitude, magnitude)
-        total += magnitude * np.real((-1j) ** k * np.exp(1j * (k + 1) * theta0))
+        total += magnitude * np.real(POWERS_OF_MINUS_I[k % 4] * np.exp(1j * (k + 1) * theta0))
 
         if magnitude < tol * abs(total):
             if largest_magnitude * np.finfo(float).eps > TAYLOR_CANCELLATION_TOL:
